@@ -60,16 +60,23 @@ def sync_paper(root, paper):
         return {"paper": paper, "updated": False, "reason": "missing candidates/inventory/findings"}
 
     refs = candidates.setdefault("references", [])
-    ref_ids = {ref.get("id") for ref in refs}
+    by_ref_id = {ref.get("id"): ref for ref in refs}
     for ref in inventory.get("references", []) or []:
-        if ref.get("id") in ref_ids:
+        rid = ref.get("id")
+        if not rid:
             continue
-        refs.append({"id": ref["id"], "paragraph_id": ref.get("paragraph_id", ""),
-                     "verbatim": ref.get("verbatim", ""), "years": [],
-                     "has_doi": "doi.org/" in ref.get("verbatim", ""),
-                     "has_url": "http" in ref.get("verbatim", ""),
-                     "flags": [], "spans": []})
-        ref_ids.add(ref.get("id"))
+        if rid in by_ref_id:
+            # Existing extraction IDs can point at different works after the
+            # reviewer adjudicates the reference list; the inventory wins.
+            by_ref_id[rid]["verbatim"] = ref.get("verbatim", "")
+            by_ref_id[rid]["paragraph_id"] = ref.get("paragraph_id", "")
+            continue
+        by_ref_id[rid] = {"id": rid, "paragraph_id": ref.get("paragraph_id", ""),
+                          "verbatim": ref.get("verbatim", ""), "years": [],
+                          "has_doi": "doi.org/" in ref.get("verbatim", ""),
+                          "has_url": "http" in ref.get("verbatim", ""),
+                          "flags": [], "spans": []}
+        refs.append(by_ref_id[rid])
 
     citations = candidates.setdefault("citations", [])
     by_key = {(normalise(cit.get("marker")), cit.get("paragraph_id", "")): cit

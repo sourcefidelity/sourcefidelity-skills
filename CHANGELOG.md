@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R98 reference rebinding and window coverage.** `sync_findings_task.py` now replaces existing
+  extraction reference IDs with the reviewer-adjudicated references, fixing the mismatch that blocked
+  window binding. P240911 reaches 15 windows and 5/20 ready panel packets after caching 13 pages;
+  remaining claims lack eligible passages or have empty/blocked URLs. Pipeline suite: 727 tests.
+
 - **R98 host-page classification and window fallback.** Host-cached substantive pages can be explicitly
   classified `full_text` instead of being discarded by the generic block classifier; claim-term
   fallback produces windows without exact phrase hits. P240911 has 13 windows, but only 1/20 claims is
