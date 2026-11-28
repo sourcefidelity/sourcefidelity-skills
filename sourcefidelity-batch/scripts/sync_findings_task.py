@@ -59,6 +59,7 @@ def sync_paper(root, paper):
     if not candidates or not inventory or not findings:
         return {"paper": paper, "updated": False, "reason": "missing candidates/inventory/findings"}
 
+    findings_refs = {ref.get("id"): ref for ref in (findings.get("references") or [])}
     refs = candidates.setdefault("references", [])
     by_ref_id = {ref.get("id"): ref for ref in refs}
     for ref in inventory.get("references", []) or []:
@@ -70,8 +71,11 @@ def sync_paper(root, paper):
             # reviewer adjudicates the reference list; the inventory wins.
             by_ref_id[rid]["verbatim"] = ref.get("verbatim", "")
             by_ref_id[rid]["paragraph_id"] = ref.get("paragraph_id", "")
+            if findings_refs.get(rid, {}).get("source_key"):
+                by_ref_id[rid]["source_key"] = findings_refs[rid]["source_key"]
             continue
         by_ref_id[rid] = {"id": rid, "paragraph_id": ref.get("paragraph_id", ""),
+                          "source_key": findings_refs.get(rid, {}).get("source_key", ""),
                           "verbatim": ref.get("verbatim", ""), "years": [],
                           "has_doi": "doi.org/" in ref.get("verbatim", ""),
                           "has_url": "http" in ref.get("verbatim", ""),
@@ -88,6 +92,7 @@ def sync_paper(root, paper):
         paragraph = occurrence.get("paragraph_id", "")
         key = (normalise(marker), paragraph)
         if key in by_key:
+            by_key[key]["cited_r_ids"] = list(occurrence.get("cited_r_ids") or [])
             if dispositions.get(by_key[key]["id"]) in (None, "", "rejected"):
                 dispositions[by_key[key]["id"]] = "confirmed"
             continue
@@ -99,6 +104,7 @@ def sync_paper(root, paper):
             "year": "", "locator": "", "locator_members": [],
             "sentence": (occurrence.get("statement", "") + " " + marker).strip(),
             "parts": [], "flags": [],
+            "cited_r_ids": list(occurrence.get("cited_r_ids") or []),
         })
         by_key[key] = citations[-1]
         dispositions[candidate_id] = "confirmed"

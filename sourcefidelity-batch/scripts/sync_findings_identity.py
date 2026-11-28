@@ -48,7 +48,9 @@ def sync(root, keys=()):
             key = ref.get("source_key")
             if not key:
                 continue
-            update = updates.setdefault(key, {"refs": [], "url": "", "search_status": ""})
+            update = updates.setdefault(key, {"refs": [], "url": "",
+                                              "search_status": "", "paper": folder.name,
+                                              "verbatim": ref.get("verbatim", "")})
             update["refs"].append(ref.get("id", ""))
             url = (ref.get("identifiers") or {}).get("url", "")
             if url:
@@ -62,7 +64,24 @@ def sync(root, keys=()):
         for key, update in updates.items():
             record = works.get(key)
             if not record:
-                continue
+                record = {"source_key": key, "identity": {
+                              "author": "", "year": "", "title": "",
+                              "kind": "web", "edition": "", "doi": "", "isbn": "",
+                              "url": update.get("url", ""),
+                              "verbatim": update.get("verbatim", ""),
+                              "work_kind": "web", "container_title": "",
+                              "editors": "", "pages": []},
+                          "work_kind": "web", "container_title": "", "editors": "",
+                          "page_range": [], "source_object_key": key, "form_issue": "",
+                          "restrict_pages": False,
+                          "papers": [update.get("paper", "")],
+                          "paper_count": 1, "citation_count": 0, "aliases": [],
+                          "supplied_file": "", "selected_representation": "",
+                          "representations": [], "extraction": "", "page_map": "",
+                          "identity_status": "unresolved", "native_script_route": {},
+                          "verified_by": "", "search_status": "not_searched",
+                          "search": {}, "match": {}, "notes": ""}
+                works[key] = record
             status = record.get("identity_status") or ""
             if status not in {"supplied_confirmed", "supplied_edition_mismatch",
                               "admitted_confirmed"}:
