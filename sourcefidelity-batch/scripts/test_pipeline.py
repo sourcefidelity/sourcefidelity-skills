@@ -89,6 +89,7 @@ import claim_panel as cpanel  # noqa: E402
 import cache_host_text as cht  # noqa: E402
 import sync_findings_identity as sfi  # noqa: E402
 import sync_findings_task as sft  # noqa: E402
+import fetch_web_sources as fws  # noqa: E402
 import formatting  # noqa: E402
 import resolve_unsupplied as ru  # noqa: E402
 import review_metrics as rm  # noqa: E402
@@ -117,6 +118,7 @@ from sourcefidelity_core import bounded_request  # noqa: E402
 from sourcefidelity_core import judgment_guard  # noqa: E402
 from sourcefidelity_core import source_validator  # noqa: E402
 from sourcefidelity_core import web_page  # noqa: E402
+from sourcefidelity_core import wayback as core_wayback  # noqa: E402
 import abstract_scope as abstract_cli  # noqa: E402
 import fetch_abstracts as abstract_fetch  # noqa: E402
 from sourcefidelity_core import uncited_screen as core_uncited  # noqa: E402
@@ -5599,6 +5601,35 @@ class WebWindowFallbackTests(unittest.TestCase):
                                                        "to the streaming platform in 2021."})
         self.assertTrue(hits)
         self.assertIn("expanded its distribution", hits[0]["text"])
+
+
+class WaybackTests(unittest.TestCase):
+    def test_closest_snapshot_is_returned_from_the_availability_api(self):
+        def fetch(url, **kwargs):
+            self.assertIn("archive.org/wayback/available", url)
+            body = json.dumps({"archived_snapshots": {"closest": {
+                "available": True, "status": "200", "timestamp": "20240101000000"}}})
+            return {"status": 200, "body": body.encode()}
+        snapshot = core_wayback.archived_snapshot("https://example.org/a", fetch)
+        self.assertEqual(snapshot["timestamp"], "20240101000000")
+        self.assertIn("web.archive.org/web/20240101000000id_/https://example.org/a",
+                      snapshot["snapshot_url"])
+
+    def test_no_capture_returns_none(self):
+        def fetch(url, **kwargs):
+            return {"status": 200, "body": json.dumps({"archived_snapshots": {}}).encode()}
+        self.assertIsNone(core_wayback.archived_snapshot("https://example.org/a", fetch))
+
+
+class WebFetchConversionTests(unittest.TestCase):
+    def test_html_body_becomes_full_text(self):
+        result = {"status": 200, "content_type": "text/html",
+                  "body": (b"<html><head><title>Article</title></head><body><p>"
+                           b"The quoted claim appears in this article body for the reviewer. "
+                           b"It has a second sentence with more evidence.</p></body></html>")}
+        converted = fws.html_result(result)
+        self.assertEqual(converted["classification"], "full_text")
+        self.assertIn("quoted claim", converted["text"])
 
 
 class HostWebCacheTests(unittest.TestCase):
