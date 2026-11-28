@@ -6368,6 +6368,11 @@ class FullTextRecoveryTests(unittest.TestCase):
 
     def test_not_supported_verdict_is_accepted(self):
         self._prepare_and_record(judgment="Not Supported")
+        findings_path = self.folder / "findings.json"
+        findings = json.loads(findings_path.read_text(encoding="utf-8"))
+        findings["occurrences"][0]["source_level_exemption"] = (
+            "fixture: the source is present but the test verdict has no source-level record")
+        findings_path.write_text(json.dumps(findings), encoding="utf-8")
         rft.apply(str(self.root), "paper")
         summary = json.loads((self.folder / "summary.json").read_text(encoding="utf-8"))
         self.assertEqual(summary["occurrences"]["not_supported"], 1)
@@ -8605,6 +8610,58 @@ class SourceRegistryMatchTests(unittest.TestCase):
             best = sr.choose_supplied(record, parsed, ["late.pdf"], {"late.pdf": "x"},
                                       {}, lambda path: "", min_score=0.65)
         self.assertIsNone(best)
+
+
+class SourceUseGuardTests(unittest.TestCase):
+    def _findings(self, ref=None, occurrence=None, records=None):
+        return {"references": [ref or {
+                    "id": "R1", "source_key": "k1", "verbatim": "A source entry.",
+                    "retrieval": "retrieved", "search_status": "searched",
+                    "identity_outcome": "confirmed"}],
+                "occurrences": [occurrence or {
+                    "id": "C1", "judgment": "Supports", "cited_r_ids": ["R1"]}],
+                "misrepresented": records or []}
+
+    def test_key_collision_is_rejected(self):
+        findings = self._findings(ref={"id": "R1", "source_key": "same",
+                                       "verbatim": "One", "identifiers": {"url": "https://a"},
+                                       "retrieval": "retrieved", "search_status": "searched",
+                                       "identity_outcome": "confirmed"})
+        findings["references"].append({"id": "R2", "source_key": "same",
+                                       "verbatim": "Two", "identifiers": {"url": "https://b"},
+                                       "retrieval": "retrieved", "search_status": "searched",
+                                       "identity_outcome": "confirmed"})
+        errors = rr._source_use_errors(findings)
+        self.assertTrue(any("shared by different references" in error for error in errors))
+
+    def test_retrieved_source_cannot_be_not_searched(self):
+        findings = self._findings(ref={"id": "R1", "source_key": "k1", "verbatim": "A source",
+                                       "retrieval": "retrieved", "search_status": "not_searched",
+                                       "identity_outcome": "confirmed"})
+        self.assertTrue(any("search_status not_searched" in error
+                            for error in rr._source_use_errors(findings)))
+
+    def test_blocked_source_needs_identity_evidence_to_be_confirmed(self):
+        findings = self._findings(ref={"id": "R1", "source_key": "k1", "verbatim": "A source",
+                                       "retrieval": "not_retrieved", "search_status": "searched",
+                                       "identity_outcome": "confirmed"})
+        self.assertTrue(any("identity_evidence" in error
+                            for error in rr._source_use_errors(findings)))
+        findings["references"][0]["identity_evidence"] = "URL and title match"
+        self.assertFalse(any("identity_evidence" in error
+                             for error in rr._source_use_errors(findings)))
+
+    def test_not_supported_needs_source_level_record_or_exemption(self):
+        findings = self._findings(occurrence={"id": "C1", "judgment": "Not Supported",
+                                              "cited_r_ids": ["R1"]})
+        self.assertTrue(any("without a source-level record" in error
+                            for error in rr._source_use_errors(findings)))
+        findings["misrepresented"] = [{"source_key": "k1", "r_id": "R1",
+                                       "claim": "C1", "reason": "wrong source"}]
+        self.assertFalse(rr._source_use_errors(findings))
+        findings["misrepresented"] = []
+        findings["occurrences"][0]["source_level_exemption"] = "test exemption"
+        self.assertFalse(rr._source_use_errors(findings))
 
 
 class RegistryStoreTests(unittest.TestCase):

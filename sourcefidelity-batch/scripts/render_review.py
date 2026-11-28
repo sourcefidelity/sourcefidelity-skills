@@ -142,6 +142,58 @@ def validate(findings, inventory=None, task=None):
     for ref in findings.get("references", []):
         if not ref.get("verbatim"):
             fail(f"{ref.get('id')}: missing verbatim reference entry")
+    source_errors = _source_use_errors(findings)
+    if source_errors:
+        fail(source_errors[0])
+
+
+def _source_use_errors(findings):
+    """Durable source-use invariants that a schema check cannot infer."""
+    errors = []
+    refs = findings.get("references", []) or []
+    by_id = {ref.get("id"): ref for ref in refs}
+    by_key = {}
+    for ref in refs:
+        key = ref.get("source_key") or ref.get("id")
+        marker = ((ref.get("identifiers") or {}).get("url")
+                  or ref.get("verbatim") or "").strip()
+        by_key.setdefault(key, []).append((ref, marker))
+        retrieval = ref.get("retrieval")
+        if retrieval in ("retrieved", "identity_only") and ref.get("search_status") == "not_searched":
+            errors.append(f"{ref.get('id')}: retrieved source has search_status not_searched")
+        if (retrieval == "not_retrieved"
+                and ref.get("identity_outcome") in ("confirmed", "confirmed_with_minor_differences")
+                and not ref.get("identity_evidence")):
+            errors.append(f"{ref.get('id')}: unread source has confirmed identity without identity_evidence")
+    for key, items in by_key.items():
+        markers = {marker for _ref, marker in items if marker}
+        if len(items) > 1 and len(markers) > 1:
+            errors.append(f"source key {key!r} is shared by different references")
+    covered_keys, covered_rids = set(), set()
+    for record in ((findings.get("misrepresented") or [])
+                   + (findings.get("nonexistent") or [])
+                   + (findings.get("unverifiable") or [])):
+        if not isinstance(record, dict):
+            continue
+        if record.get("source_key"):
+            covered_keys.add(record["source_key"])
+        if record.get("r_id"):
+            covered_rids.add(record["r_id"])
+    for occ in findings.get("occurrences", []) or []:
+        if occ.get("judgment") not in ("Not Supported", "Contradicts"):
+            continue
+        if str(occ.get("source_level_exemption") or "").strip():
+            continue
+        cited = set(occ.get("cited_r_ids") or [])
+        cited |= {src.get("r_id") for src in (occ.get("sources") or []) if src.get("r_id")}
+        if not cited:
+            continue
+        keys = {by_id[rid].get("source_key") or rid for rid in cited if rid in by_id}
+        if not (keys & covered_keys or cited & covered_rids):
+            errors.append(
+                f"{occ.get('id')}: {occ.get('judgment')} without a source-level record "
+                "or source_level_exemption")
+    return errors
 
 
 def reconcile(findings, inventory):
