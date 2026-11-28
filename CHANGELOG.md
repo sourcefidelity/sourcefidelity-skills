@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **HTML extraction and Wayback fallback.** `fetch_web_sources.py` now turns fetched HTML bodies into
+  cache text (previously it cached empty strings). Blocked/empty pages fall back to the exact submitted
+  URL's closest Internet Archive capture under the application's `wayback-snapshot-v1` policy, with
+  `archived_copy` provenance. The 8-paper batch now has 37/97 panel-ready claims (P240911 13/20);
+  remaining pages are blocked or lack usable text. Pipeline suite: 733 tests.
+
 - **R97 partial panel merge.** `claim_panel.render` now uses panel results only where a packet and
   sufficient samples exist; unpaneled claims keep the direct worker finding, and a panel/direct verdict
   conflict becomes `Not Judged` / `panel_disagreement`. This lets the prepared-window panel run on the
