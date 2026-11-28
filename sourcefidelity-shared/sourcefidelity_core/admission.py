@@ -2,8 +2,10 @@
 
 Admission is the public seam: it decides whether bytes are the cited work, are
 complete enough and are readable, stages admitted copies canonically, and returns
-one record. Format adapters are implementation details; network fetch and
-candidate ranking stay outside.
+one record. `admit()` is the pure decision; `admit_registered()` carries the seam
+through registry registration with an adapter supplied by the batch caller.
+Format adapters are implementation details; network fetch and candidate ranking
+stay outside.
 """
 from __future__ import annotations
 
@@ -170,6 +172,44 @@ def _admit(root, source_key, expected, body, *, provenance=None):
                                     "source_kind_verdict", "doi_conflict",
                                     "isbn_conflict", "back_matter",
                                     "observed_years", "words") if key in validation}}}
+
+
+def admit_registered(root, source_key, expected, body, *, registrar,
+                     provenance=None):
+    """Admit one candidate and register the staged representation.
+
+    The registrar is a caller-supplied adapter; shared core does not import a
+    batch skill or a registry path. A rejected admission is not registered. If
+    registration fails, a newly staged copy is discarded here and the returned
+    record says `registry_error`; callers never have to mutate the record.
+    """
+    if not callable(registrar):
+        raise TypeError("registrar must be callable")
+    record = admit(root, source_key, expected, body, provenance=provenance)
+    if record.get("outcome") == "rejected":
+        record["registered"] = False
+        return record
+    try:
+        registration = registrar(record)
+    except Exception as exc:  # registry write failure is one rejected admission
+        discarded = discard(record)
+        record.update({
+            "outcome": "rejected",
+            "reason_code": "registry_error",
+            "reason_detail": type(exc).__name__,
+            "evidence_eligible": False,
+            "registered": False,
+            "registration": {"error": type(exc).__name__,
+                             "discarded": discarded},
+        })
+        if discarded:
+            record["staged_path"] = ""
+            record["staged_created"] = False
+        return record
+    record["registered"] = True
+    record["registration"] = (registration if isinstance(registration, dict)
+                               else {"result": registration})
+    return record
 
 
 def discard(record):
