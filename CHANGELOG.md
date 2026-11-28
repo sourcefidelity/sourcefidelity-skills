@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fresh full-batch regression passed.** Eight fresh paper workers completed a new batch root
+  (`batch-20261129-0100`) on the repaired prepared inputs: 8/8 complete, `validate_batch` 0 errors/0
+  warnings, batch report written, no papers flagged. This is a worker rerun, not a fresh source
+  extraction. P240911 panel pilot remains the separate three-pass run.
+
 - **Panel pilot and regression run.** P240911 completed a three-sample panel pilot over 13 ready
   packets: 7 claims judged, 13 Not Judged, 3 panel/direct conflicts (`panel_disagreement`), and six
   all-undecided claims. The panel merge now falls back to direct findings on packet failures and
