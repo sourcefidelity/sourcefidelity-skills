@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R95/R96 web-window bridge.** Added `cache_host_text.py` for host-fetched page text. The cache
+  round-trip works, but a rebuilt P240911 task still emitted 0 ready panel packets because the registry
+  source records remain unresolved and `make_task` does not bind the cached page to R1. The next fix is
+  projecting confirmed source identities from batch findings into the registry before window rebuild.
+  Pipeline suite: 723 tests.
+
 - **R91 batch panel path.** Added `claim_panel.py emit/record/render --samples 3` for prepared batch
   tasks, sharing the bounded path’s majority/split semantics and sample files. A fixture covers emit
   and record. The current 8-paper tasks lack bounded windows for web-only sources, so the direct

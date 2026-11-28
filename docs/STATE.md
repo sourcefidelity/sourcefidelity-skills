@@ -22,7 +22,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 
 | What | How it was verified | Result |
 |---|---|---|
-| Pipeline regressions | `test_pipeline.py` | 722 passed |
+| Pipeline regressions | `test_pipeline.py` | 723 passed |
 | Style and PDF suites | `test_style_signals.py`, `test_pdf_quality.py` | No failures |
 | Installed stamp | `update_check.py --stamp` in `~/.dsh/skills` | `sourcefidelity-review v1.1.2` |
 | Release metadata | `install.sh --check` against the default `latest.json` URL | `1.1.2` notice from `1.1.1`; version, tag and checksum agree |
@@ -36,6 +36,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 | R43 abstract-only attention | `fetch_abstracts.py`; `abstract_scope.py`; real R37; positive calibration | 616 tests. 7 identity abstracts; 4 real calls/6 claims produced 0 marks; positive calibration produced 1 high-confidence different-subject mark. No Supports/Contradicts and no claim-record change. |
 | R39 long-paper coverage | `_reviews/r37-real` | Done (source-limited): 36 claims, 33 source-unavailable; no sources will be supplied. Envelope verified on 18k synthetic; real-paper result is coverage/performance only. |
 | R60 bounded re-adoption | Fresh TV bounded run, 16 workers | 15/20 verdicts (miss C2, C7, C11, C13, C19); bibliography/hyperlink section complete; 3m11s end-to-end; cost unmeasured; bar not met, bounded stays opt-in. |
+| R95/R96 web windows | `cache_host_text.py`; task rebuild | Host text cache works; panel still 0 ready because registry source identity is unresolved and task windows do not bind. |
 | R91 batch panel script | `claim_panel.py` | Emit/record/render three-sample batch panel; fixture covers emit/record; current web-only tasks lack bounded windows. |
 | R91/R94 panel + gate | `assess_claims.py`, `reading_gate.py`, `one_paper.py` | Three-sample majority/split semantics with `samples_split`; C10-shaped reported-viewpoint gate test; 721 tests. Direct batch worker panel wiring remains. |
 | R89–R90 durable guards | `render_review.validate`, worker contract | Rejects source-key collisions and unsourced Not Supported verdicts; repaired batch validates 0/0; 716 tests. Status vocabulary left to the review contract, not a blanket guard. |

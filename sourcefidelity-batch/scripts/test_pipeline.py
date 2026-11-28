@@ -86,6 +86,7 @@ import works_rescreen as wr  # noqa: E402
 import formatting_audit as fa  # noqa: E402
 import formatting_apply as fap  # noqa: E402
 import claim_panel as cpanel  # noqa: E402
+import cache_host_text as cht  # noqa: E402
 import formatting  # noqa: E402
 import resolve_unsupplied as ru  # noqa: E402
 import review_metrics as rm  # noqa: E402
@@ -5478,6 +5479,17 @@ class ClaimSampleTests(unittest.TestCase):
             paths = claims_cli.sample_records(work, "C1")
         self.assertEqual([path.name for path in paths],
                          ["C1.sample-1.json", "C1.sample-2.json", "C1.sample-10.json"])
+
+
+class HostWebCacheTests(unittest.TestCase):
+    def test_host_text_is_available_to_make_task(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            url = "https://example.org/article"
+            cht.store(root, url, "A host-fetched page about the cited claim.", "Title")
+            text, meta = web_cache.text_for(root, url)
+        self.assertIn("host-fetched page", text)
+        self.assertEqual(meta["classification"], "unreadable")
 
 
 class BatchClaimPanelTests(unittest.TestCase):
