@@ -22,7 +22,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 
 | What | How it was verified | Result |
 |---|---|---|
-| Pipeline regressions | `test_pipeline.py` | 727 passed |
+| Pipeline regressions | `test_pipeline.py` | 729 passed |
 | Style and PDF suites | `test_style_signals.py`, `test_pdf_quality.py` | No failures |
 | Installed stamp | `update_check.py --stamp` in `~/.dsh/skills` | `sourcefidelity-review v1.1.2` |
 | Release metadata | `install.sh --check` against the default `latest.json` URL | `1.1.2` notice from `1.1.1`; version, tag and checksum agree |
@@ -36,7 +36,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 | R43 abstract-only attention | `fetch_abstracts.py`; `abstract_scope.py`; real R37; positive calibration | 616 tests. 7 identity abstracts; 4 real calls/6 claims produced 0 marks; positive calibration produced 1 high-confidence different-subject mark. No Supports/Contradicts and no claim-record change. |
 | R39 long-paper coverage | `_reviews/r37-real` | Done (source-limited): 36 claims, 33 source-unavailable; no sources will be supplied. Envelope verified on 18k synthetic; real-paper result is coverage/performance only. |
 | R60 bounded re-adoption | Fresh TV bounded run, 16 workers | 15/20 verdicts (miss C2, C7, C11, C13, C19); bibliography/hyperlink section complete; 3m11s end-to-end; cost unmeasured; bar not met, bounded stays opt-in. |
-| R98 web-window coverage | P240911 | 13/19 pages cached, 15 windows, 5/20 panel packets ready after reference rebinding; remaining claims lack eligible passages or have empty/blocked URLs. |
+| R98 web-window coverage | P240911 | 13/19 pages cached, 20 windows, 8/20 panel packets ready after reference/source-key rebinding; remaining claims are mostly empty/blocked URLs or unusable pages. |
 | R96 web-window coverage | P240911 | 19 sources/refs, 20 citations, 10 windows after 13 cached pages; only 1/20 panel packets ready. |
 | R96 identity/task sync | `sync_findings_identity.py`, `sync_findings_task.py` | P240911 rebuilt to 19 sources/19 refs/20 citations/3 windows; panel emits 1 ready packet. |
 | R95/R96 web windows | `cache_host_text.py`; task rebuild | Host text cache works; panel still 0 ready because registry source identity is unresolved and task windows do not bind. |

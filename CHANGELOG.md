@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R98 packet-ready coverage improved to 8/20.** Added source-key binding from findings, explicit
+  citation `cited_r_ids`, whole-page fallback and missing-registry-record creation. P240911 now has
+  20 windows and 8/20 ready panel packets after caching 13 pages; the rest are empty/blocked or
+  unusable pages. Pipeline suite: 729 tests.
+
 - **R98 reference rebinding and window coverage.** `sync_findings_task.py` now replaces existing
   extraction reference IDs with the reviewer-adjudicated references, fixing the mismatch that blocked
   window binding. P240911 reaches 15 windows and 5/20 ready panel packets after caching 13 pages;

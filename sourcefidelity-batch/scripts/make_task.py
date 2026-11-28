@@ -276,6 +276,15 @@ def web_windows(root, url_entries, phrases, width, limit=2, citation=None):
             if not hits:
                 hits = ranked_page_windows(text, [], {}, terms, width, None,
                                            limit, set())
+        if not hits and text.strip():
+            # Last resort: a whole-page excerpt is still inspectable evidence.
+            # The model must return Not Judged if it does not address the claim.
+            segment = text[:max(1000, width * 2)].strip()
+            if segment:
+                hits = [{"text": segment, "start": 0, "end": len(segment),
+                         "locator": f"web: {meta.get('final_url') or url}",
+                         "source_url": meta.get("final_url") or url,
+                         "fallback": "whole_page"}]
         text_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
         for hit in hits:
             hit["text_sha256"] = text_sha256
@@ -737,8 +746,10 @@ def main():
     sources = {}
     for ref in refs:
         parsed = source_registry.parse_source({"source": ref["verbatim"]})
-        key = next((k for k, rec in registry.items()
-                    if rec.get("identity", {}).get("verbatim") == ref["verbatim"]), "")
+        key = ref.get("source_key", "")
+        if key not in registry:
+            key = next((k for k, rec in registry.items()
+                        if rec.get("identity", {}).get("verbatim") == ref["verbatim"]), "")
         if not key:
             # nearest registry record by surname, year and title tokens
             best = (0.0, "")
@@ -810,6 +821,10 @@ def main():
     cache = {}
     for cit in cand.get("citations", []):
         members = reference_members(cit, refs)
+        if not any(member.get("r_id") for member in members) and cit.get("cited_r_ids"):
+            members = [{"marker": cit.get("marker", ""),
+                        "candidate_r_ids": list(cit["cited_r_ids"]),
+                        "r_id": rid} for rid in cit["cited_r_ids"]]
         cit["reference_members"] = members
         likely = list(dict.fromkeys(member["r_id"] for member in members if "r_id" in member))
         cit["likely_r_ids"] = likely

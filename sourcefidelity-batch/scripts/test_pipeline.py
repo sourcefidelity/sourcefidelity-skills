@@ -5531,6 +5531,22 @@ class FindingsTaskSyncTests(unittest.TestCase):
 
 
 class FindingsIdentitySyncTests(unittest.TestCase):
+    def test_missing_registry_record_is_created_from_a_confirmed_reference(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "P1").mkdir()
+            (root / "P1" / "findings.json").write_text(json.dumps({"references": [
+                {"id": "R1", "source_key": "new-web", "identity_outcome": "confirmed",
+                 "verbatim": "Author (2024). A page.",
+                 "identifiers": {"url": "https://example.org/a"}},
+            ]}), encoding="utf-8")
+            registry_store_module.save(str(root), {"works": {}})
+            sfi.sync(str(root))
+            works = registry_store_module.load(str(root))["works"]
+        self.assertIn("new-web", works)
+        self.assertEqual(works["new-web"]["identity_status"], "confirmed")
+        self.assertEqual(works["new-web"]["identity"]["url"], "https://example.org/a")
+
     def test_confirmed_identity_is_projected_without_overwriting_supplied(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -5556,6 +5572,19 @@ class FindingsIdentitySyncTests(unittest.TestCase):
 
 
 class WebWindowFallbackTests(unittest.TestCase):
+    def test_cached_page_without_terms_becomes_whole_page_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            url = "https://example.org/a"
+            text = ("A page whose visible text does not repeat the claim terms. "
+                    "It still provides context for the model to inspect.")
+            cht.store(root, url, text, "Article")
+            hits = mt.web_windows(root, [{"r_id": "R1", "url": url}],
+                                  ["no match"], 2, 1)
+        self.assertTrue(hits)
+        self.assertEqual(hits[0]["fallback"], "whole_page")
+        self.assertIn("context for the model", hits[0]["text"])
+
     def test_cached_web_text_falls_back_to_claim_terms(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
