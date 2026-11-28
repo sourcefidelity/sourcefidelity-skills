@@ -132,11 +132,6 @@ def run(root, results_path):
                   "admission_policy_version": admission.POLICY_VERSION,
                   "records": records, "admitted": verified, "rejected": rejected}
     _write_json(os.path.join(root, "_work", "admissions.json"), admissions)
-    # Temporary compatibility projection for consumers that have not migrated yet.
-    _write_json(os.path.join(root, "_work", "search-acquired.json"),
-                {"schema": "search-acquired-v1", "verified": verified,
-                 "rejected": rejected, "verified_count": len(verified),
-                 "rejected_count": len(rejected)})
     return {"schema": "source-admissions-v1", "records": len(records),
             "verified_count": len(verified), "rejected_count": len(rejected),
             "out": os.path.join(root, "_work", "admissions.json")}

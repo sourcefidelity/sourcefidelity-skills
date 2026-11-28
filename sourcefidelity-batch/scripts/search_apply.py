@@ -45,7 +45,8 @@ def _reviewed(root, paper):
 def run(root, paper, dry_run=False):
     admissions = load(os.path.join(root, "_work", "admissions.json"))
     complete = [row for row in admissions.get("records", [])
-                if row.get("outcome") == "complete"
+                if row.get("evidence_eligible")
+                and row.get("registered", True)
                 and row.get("staged_path")
                 and os.path.exists(row.get("staged_path", ""))]
     if not complete:

@@ -27,6 +27,12 @@ import unicodedata
 import sys
 from collections import defaultdict
 
+sys.path.insert(0, _bootstrap_os.path.join(
+    _bootstrap_os.path.dirname(_bootstrap_os.path.dirname(
+        _bootstrap_os.path.dirname(_bootstrap_os.path.abspath(__file__)))),
+    "sourcefidelity-shared"))
+from sourcefidelity_core import identity_readiness  # noqa: E402
+
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
 # paths, names or quoted passages; emit UTF-8 so a redirected run cannot fail.
@@ -399,16 +405,11 @@ def main():
                     continue
                 work["retrieval"] = "retrieved"
                 work["registry_supplied"] = True
-                if record.get("identity_status") == "supplied_edition_mismatch":
-                    work["identity_outcome"] = "edition_mismatch"
+                work["identity_outcome"] = identity_readiness.acquisition_outcome(record)
+                if work["identity_outcome"] == "edition_mismatch":
                     work["access_notes"] = (
                         "A later edition is supplied; content may be used with a "
                         "version limitation, but it is not the cited edition.")
-                elif record.get("identity_status") in ("supplied_identity_only",
-                                                       "admitted_identity_only"):
-                    work["identity_outcome"] = "identity_only"
-                else:
-                    work["identity_outcome"] = "confirmed"
         except (OSError, ValueError):
             pass
     if args.from_ledger:
@@ -461,16 +462,11 @@ def main():
                     continue
                 work["retrieval"] = "retrieved"
                 work["registry_supplied"] = True
-                if record.get("identity_status") == "supplied_edition_mismatch":
-                    work["identity_outcome"] = "edition_mismatch"
+                work["identity_outcome"] = identity_readiness.acquisition_outcome(record)
+                if work["identity_outcome"] == "edition_mismatch":
                     work["access_notes"] = (
                         "A later edition is supplied; content may be used with a "
                         "version limitation, but it is not the cited edition.")
-                elif record.get("identity_status") in ("supplied_identity_only",
-                                                       "admitted_identity_only"):
-                    work["identity_outcome"] = "identity_only"
-                else:
-                    work["identity_outcome"] = "confirmed"
         except (OSError, ValueError):
             pass
     media = [w for w in grouped if is_media(w["source"])]

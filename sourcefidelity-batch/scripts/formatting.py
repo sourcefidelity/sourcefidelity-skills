@@ -144,13 +144,35 @@ def audit(paper_id, root):
 
 
 
-def write_audit(root, pid, block):
-    """Write the audit block for one paper under _work."""
+def block_path(root, pid):
+    return pathlib.Path(root) / "_work" / pid / "formatting.json"
+
+
+def read_block(root, pid):
+    """Read and validate one paper's formatting candidate block."""
+    try:
+        block = json.loads(block_path(root, pid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(block, dict):
+        return {}
+    block["candidates"] = [item for item in block.get("candidates") or []
+                           if isinstance(item, dict)
+                           and item.get("kind") in CANDIDATE_KINDS]
+    return block
+
+
+def write_block(root, pid, block):
     work = pathlib.Path(root) / "_work" / pid
     work.mkdir(parents=True, exist_ok=True)
-    (work / "formatting.json").write_text(
+    block_path(root, pid).write_text(
         json.dumps(block, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     return block
+
+
+def write_audit(root, pid, block):
+    """Write the audit block for one paper under _work."""
+    return write_block(root, pid, block)
 
 
 def _paragraph_words(root, pid):
@@ -164,20 +186,17 @@ def _paragraph_words(root, pid):
 
 
 def render_paper(root, pid):
-    """Render after the findings write; the renderer's own checks stay authoritative."""
-    subprocess.run([sys.executable, "-I", RENDER, "--batch", root, "--paper", pid,
-                    "--inventory", os.path.join(root, pid, "inventory.json"),
-                    "--findings", os.path.join(root, "_work", pid, "findings.json"),
-                    "--strict-inventory", "--require-gate"],
-                   check=False, capture_output=True, text=True)
+    """Render the paper after the findings write; return the process result."""
+    return subprocess.run([sys.executable, "-I", RENDER, "--batch", root, "--paper", pid,
+                           "--inventory", os.path.join(root, pid, "inventory.json"),
+                           "--findings", os.path.join(root, "_work", pid, "findings.json"),
+                           "--strict-inventory", "--require-gate"],
+                          check=False, capture_output=True, text=True)
 
 
 def dispose(pid, root, dry_run=False):
     work = pathlib.Path(root) / "_work" / pid
-    formatting_path = work / "formatting.json"
-    if not formatting_path.exists():
-        return {"paper": pid, "candidates": 0, "skipped": "no formatting.json"}
-    block = json.loads(formatting_path.read_text(encoding="utf-8"))
+    block = read_block(root, pid)
     candidates = block.get("candidates") or []
     if not candidates:
         return {"paper": pid, "candidates": 0}
@@ -245,16 +264,28 @@ def dispose(pid, root, dry_run=False):
                            "issue_type": line or item.get("kind", ""),
                            "paragraph_id": item.get("paragraph_id", ""),
                            "text": item.get("text", ""), "disposition": disposition})
+    render_status = "skipped"
     if not dry_run:
-        artifact_transaction.apply(
-            [str(findings_path)],
-            lambda: artifact_transaction.write_json(str(findings_path), findings))
-        render_paper(root, pid)
+        artifacts = [str(findings_path),
+                     os.path.join(root, pid, "review.md"),
+                     os.path.join(root, pid, "ledger.md"),
+                     os.path.join(root, pid, "summary.json")]
+
+        def mutate():
+            artifact_transaction.write_json(str(findings_path), findings)
+            rendered = render_paper(root, pid)
+            if getattr(rendered, "returncode", 1) != 0:
+                detail = (getattr(rendered, "stderr", "") or
+                          getattr(rendered, "stdout", "") or "render failed")
+                raise RuntimeError(detail[-300:])
+
+        artifact_transaction.apply(artifacts, mutate)
+        render_status = "ok"
     return {"paper": pid, "candidates": len(candidates),
             "confirmed": sum(1 for value in dispositions.values()
                              if value.get("disposition") == "confirmed"),
             "rejected": sum(1 for value in dispositions.values()
                             if value.get("disposition") == "rejected"),
-            "added": len(additions)}
+            "added": len(additions), "render": render_status}
 
 
