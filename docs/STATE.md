@@ -36,6 +36,8 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 | R43 abstract-only attention | `fetch_abstracts.py`; `abstract_scope.py`; real R37; positive calibration | 616 tests. 7 identity abstracts; 4 real calls/6 claims produced 0 marks; positive calibration produced 1 high-confidence different-subject mark. No Supports/Contradicts and no claim-record change. |
 | R39 long-paper coverage | `_reviews/r37-real` | Done (source-limited): 36 claims, 33 source-unavailable; no sources will be supplied. Envelope verified on 18k synthetic; real-paper result is coverage/performance only. |
 | R60 bounded re-adoption | Fresh TV bounded run, 16 workers | 15/20 verdicts (miss C2, C7, C11, C13, C19); bibliography/hyperlink section complete; 3m11s end-to-end; cost unmeasured; bar not met, bounded stays opt-in. |
+| Stage 2 panel pilot | P240911 | 13 packets, 3 independent samples each; rendered 7 judged, 13 Not Judged, 3 panel/direct conflicts; 0 errors. |
+| Stage 1 regression | 8-paper copy | 4/8 papers rerendered before old findings hit rebuilt-window mismatches; fresh workers still needed for full rerun. |
 | R97/R98 partial panel merge | `claim_panel.py` | Direct fallback and panel_disagreement merge added; 8/20 packets ready on P240911; remaining claims keep direct access limitations. |
 | R96 web-window coverage | P240911 | 19 sources/refs, 20 citations, 10 windows after 13 cached pages; only 1/20 panel packets ready. |
 | R96 identity/task sync | `sync_findings_identity.py`, `sync_findings_task.py` | P240911 rebuilt to 19 sources/19 refs/20 citations/3 windows; panel emits 1 ready packet. |

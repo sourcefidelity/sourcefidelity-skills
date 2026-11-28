@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Panel pilot and regression run.** P240911 completed a three-sample panel pilot over 13 ready
+  packets: 7 claims judged, 13 Not Judged, 3 panel/direct conflicts (`panel_disagreement`), and six
+  all-undecided claims. The panel merge now falls back to direct findings on packet failures and
+  carries direct APA/A/B annotations. A copied 8-paper regression rerendered 4/8 papers cleanly;
+  the other 4 expose pre-rebuild window IDs in old findings, so a full fresh rerun needs new workers.
+  Pipeline suite: 733 tests.
+
 - **HTML extraction and Wayback fallback.** `fetch_web_sources.py` now turns fetched HTML bodies into
   cache text (previously it cached empty strings). Blocked/empty pages fall back to the exact submitted
   URL's closest Internet Archive capture under the application's `wayback-snapshot-v1` policy, with
