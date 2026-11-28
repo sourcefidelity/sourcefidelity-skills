@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R39 acquisition attempt and opt-in fetch UA.** Tried the R48 bridge on the real 9.8k-word paper's
+  open candidates; DOI, PMC and MDPI routes returned HTTP 403 or reCAPTCHA, so no complete copy was
+  admitted. Added `SOURCEFIDELITY_FETCH_UA` as an explicit opt-in override; the default remains the
+  identifying SourceFidelity UA. R39 stays in progress pending supplied sources or a browser-backed
+  fetch route.
+
 - **R72 efficiency measured, no rewrite.** On the 117-paper batch, `validate_batch` takes 0.40–0.66 s,
   `source_registry --no-auto` 0.63–0.79 s, `batch_report` 0.48–0.55 s and `search_plan` 0.19 s.
   Parallel/incremental rewrites would add risk for sub-second savings, so no code changed. Revisit if a
