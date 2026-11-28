@@ -12,11 +12,11 @@ USES = ("judgment_window", "recovery", "abstract", "coverage", "reappraisal")
 AFFIRMATIVE = frozenset({"confirmed", "supplied_confirmed", "admitted_confirmed"})
 IDENTITY_ONLY = frozenset({"supplied_identity_only", "admitted_identity_only"})
 ABSTRACT_READY = frozenset({"confirmed", "supplied_confirmed", "admitted_confirmed",
-                            "admitted_identity_only", "possible_match",
+                            "supplied_identity_only", "admitted_identity_only",
+                            "possible_match", "resolved_external"})
+COVERAGE_READY = frozenset({"confirmed", "supplied_confirmed", "admitted_confirmed",
+                            "supplied_identity_only", "admitted_identity_only",
                             "resolved_external"})
-COVERAGE_READY = frozenset({"supplied_confirmed", "resolved_external",
-                            "supplied_identity_only", "admitted_confirmed",
-                            "admitted_identity_only", "confirmed"})
 
 
 def decide(record, use):
@@ -40,3 +40,13 @@ def decide(record, use):
     else:
         reason = "identity_unresolved"
     return {"allowed": False, "reason": reason, "status": status, "use": use}
+
+
+def acquisition_outcome(record):
+    """Display outcome used by the acquisition list, derived from identity status."""
+    status = str((record or {}).get("identity_status") or "")
+    if status == "supplied_edition_mismatch":
+        return "edition_mismatch"
+    if status in IDENTITY_ONLY:
+        return "identity_only"
+    return "confirmed"

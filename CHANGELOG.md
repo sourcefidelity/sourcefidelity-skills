@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **R78–R83 architecture follow-ups.** The registry rebuild now merges previous representation,
+  admission, status and extraction fields in the build loop (R78), so neither R73 admission nor R74
+  readiness is dropped by `search_apply`. Formatting writes findings plus review/ledger/summary in one
+  transaction and raises on render failure (R79); the formatting candidate block has one owner (R80);
+  registry ingest uses the production mutation seam (R81); identity readiness has one identity-only
+  lattice (R82); and the dead `search-acquired.json` projection is gone, with `search_apply` reading
+  `evidence_eligible` and `registered` (R83). Pipeline suite: 714 tests.
+
 - **R76 formatting module.** Moved candidate kinds, DOCX observation, disposition rules, grouping and
   the findings write into `formatting.py`; `formatting_audit.py` and `formatting_apply.py` are now thin
   adapters. The findings write goes through `artifact_transaction`, and the stale `body-title-case`

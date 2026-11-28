@@ -970,23 +970,68 @@ def apply_structure(registry, root):
         rec["structure"] = summary
 
 
-def preserve_registry_metadata(previous, registry):
-    """Carry worker-owned blocks through a registry rebuild.
+_ADMISSION_IDENTITY = {"admitted_confirmed", "admitted_identity_only",
+                       "supplied_confirmed", "supplied_identity_only",
+                       "supplied_edition_mismatch"}
+_EXTRACTION_FIELDS = ("extraction", "extraction_key", "page_map", "extraction_version",
+                      "extraction_options", "text_sha256", "pages_sha256")
 
-    A rebuild derives identity/representation fields from summaries and files.
-    Blocks written by other passes (`nonexistence`, native-route state, provider
-    search state, verification) are not derivable and must survive.
+
+def merge_previous_record(record, previous):
+    """Merge a rebuilt record with the record it replaces.
+
+    A rebuild derives identity, matching and structure. It must not erase the
+    representation, admission and extraction state written by another pass.
+    The merge happens in the build owner, so no post-build repair pass is needed.
     """
+    if not previous:
+        return record
+    for field in ("nonexistence", "native_script_route", "search", "verified_by",
+                  "search_status", "acquisition_route"):
+        if field in previous:
+            record[field] = previous[field]
+    state = (previous.get("nonexistence") or {}).get("state")
+    if state in ("confirmed_absent", "not_found_after_search"):
+        record["identity_status"] = "nonexistent"
+    elif (str(record.get("identity_status") or "") in ("", "unresolved")
+          and previous.get("identity_status") in _ADMISSION_IDENTITY):
+        record["identity_status"] = previous["identity_status"]
+    reps = list(record.get("representations") or [])
+    seen = {(rep.get("path"), rep.get("source_hash")) for rep in reps}
+    for rep in previous.get("representations") or []:
+        marker = (rep.get("path"), rep.get("source_hash"))
+        if marker not in seen:
+            reps.append(rep)
+            seen.add(marker)
+    record["representations"] = reps
+    if not record.get("selected_representation") and previous.get("selected_representation"):
+        record["selected_representation"] = previous["selected_representation"]
+    if not record.get("supplied_file") and previous.get("supplied_file"):
+        record["supplied_file"] = previous["supplied_file"]
+    if not record.get("acquisition_route") and previous.get("acquisition_route"):
+        record["acquisition_route"] = previous["acquisition_route"]
+    if previous.get("admissions"):
+        existing = list(record.get("admissions") or [])
+        seen_admissions = {(item.get("outcome"), item.get("source_hash"))
+                           for item in existing}
+        for item in previous["admissions"]:
+            marker = (item.get("outcome"), item.get("source_hash"))
+            if marker not in seen_admissions:
+                existing.append(item)
+                seen_admissions.add(marker)
+        record["admissions"] = existing
+    for field in _EXTRACTION_FIELDS:
+        if not record.get(field) and previous.get(field):
+            record[field] = previous[field]
+    return record
+
+
+def preserve_registry_metadata(previous, registry):
+    """Compatibility wrapper: merge every previous record into the rebuilt one."""
     for key, old in (previous or {}).items():
         record = (registry or {}).get(key)
-        if not record:
-            continue
-        for field in ("nonexistence", "native_script_route", "search", "verified_by"):
-            if field in old:
-                record[field] = old[field]
-        state = (old.get("nonexistence") or {}).get("state")
-        if state in ("confirmed_absent", "not_found_after_search"):
-            record["identity_status"] = "nonexistent"
+        if record:
+            merge_previous_record(record, old)
 
 
 def main():
@@ -1199,6 +1244,7 @@ def main():
                         record["identity_status"] = "nonexistent"
                         record["notes"] = "summaries record affirmative evidence of nonexistence"
                         break
+        merge_previous_record(record, previous_registry.get(key))
         meta = None
         extraction_dir = ""
         own_meta = os.path.join(root, "_sources", key, "meta.json")
@@ -1265,9 +1311,12 @@ def main():
             else:
                 record["notes"] = (record["notes"] + "; prepare_source failed: " +
                                    (proc.stderr or "")[:160]).strip("; ")
+        merge_previous_record(record, previous_registry.get(key))
         registry[key] = record
 
-    preserve_registry_metadata(previous_registry, registry)
+    # All previous-record merging happens in the build loop; there is no
+    # post-build repair pass. preserve_registry_metadata remains a compatibility
+    # wrapper for callers that already have a rebuilt payload.
     resolve_chapters(registry)
     apply_structure(registry, root)
     apply_scope(registry, root)

@@ -21,6 +21,7 @@ if _BOOTSTRAP_HERE not in _bootstrap_sys.path:
 import paper_index  # noqa: E402
 import render_review  # noqa: E402
 from sourcefidelity_core import finding_counts
+import formatting  # noqa: E402
 import uncited_adjudicate  # noqa: E402
 import json
 import os
@@ -184,13 +185,9 @@ def check_findings(root, pid):
 
 def check_formatting(root, pid):
     """Formatting candidates must be visible and disposed."""
-    path = os.path.join(root, "_work", pid, "formatting.json")
-    if not os.path.exists(path):
+    block = formatting.read_block(root, pid)
+    if not block:
         return [f"formatting.json missing for {pid}"]
-    try:
-        block = json.load(open(path, encoding="utf-8"))
-    except ValueError:
-        return [f"formatting.json unreadable for {pid}"]
     candidates = block.get("candidates") or []
     if not candidates:
         return []

@@ -32,60 +32,60 @@ def _status(existing, outcome):
 
 
 def ingest(root, record):
-    data = registry_store.load(root, {"works": {}})
     key = record.get("source_key", "")
-    works = data.get("works") or {}
-    if key not in works:
-        raise ValueError(f"unknown source key: {key}")
-    current = works[key]
-    reps = current.setdefault("representations", [])
-    entry = {
-        "path": record.get("staged_path", ""),
-        "representation": "acquired",
-        "route": (record.get("provenance") or {}).get("route", "host_search"),
-        "url": (record.get("provenance") or {}).get("final_url")
-        or (record.get("provenance") or {}).get("url", ""),
-        "source_hash": record.get("source_hash", ""),
-        "complete": record.get("outcome") == "complete",
-        "evidence_eligible": bool(record.get("evidence_eligible")),
-        "usable": True,
-        "limitation": "" if record.get("outcome") == "complete"
-        else record.get("reason_code", ""),
-        "admission": {field: record.get(field) for field in
-                      ("outcome", "reason_code", "identity_confidence",
-                       "completeness", "text_quality", "admission_policy_version")},
-        "provenance": [record.get("provenance", {})],
-    }
-    for existing in reps:
-        if existing.get("source_hash") == entry["source_hash"]:
-            history = list(existing.get("provenance") or [])
-            history.extend(entry["provenance"])
-            existing.update(entry)
-            existing["provenance"] = history
-            break
-    else:
-        reps.append(entry)
-    complete = [rep for rep in reps
-                if rep.get("complete") and rep.get("evidence_eligible")
-                and rep.get("path")]
-    current["selected_representation"] = complete[-1]["path"] if complete else ""
-    current["identity_status"] = _status(current.get("identity_status", ""),
-                                          record.get("outcome", ""))
-    current["acquisition_route"] = entry["route"]
-    current["verified_by"] = ("admitted host-search copy: "
-                              + str(record.get("reason_code", "")))
-    current["search_status"] = "admitted"
-    current.setdefault("admissions", []).append({
-        "outcome": record.get("outcome"), "reason_code": record.get("reason_code"),
-        "source_hash": record.get("source_hash"),
-        "admission_policy_version": record.get("admission_policy_version"),
-    })
-    data["works"] = works
-    registry_store.save(root, data)
-    return {"source_key": key, "identity_status": current["identity_status"],
-            "selected_representation": current["selected_representation"],
-            "representations": len(reps)}
+    def change(data):
+        works = data.get("works") or {}
+        if key not in works:
+            raise ValueError(f"unknown source key: {key}")
+        current = works[key]
+        reps = current.setdefault("representations", [])
+        entry = {
+            "path": record.get("staged_path", ""),
+            "representation": "acquired",
+            "route": (record.get("provenance") or {}).get("route", "host_search"),
+            "url": (record.get("provenance") or {}).get("final_url")
+            or (record.get("provenance") or {}).get("url", ""),
+            "source_hash": record.get("source_hash", ""),
+            "complete": record.get("outcome") == "complete",
+            "evidence_eligible": bool(record.get("evidence_eligible")),
+            "usable": True,
+            "limitation": "" if record.get("outcome") == "complete"
+            else record.get("reason_code", ""),
+            "admission": {field: record.get(field) for field in
+                          ("outcome", "reason_code", "identity_confidence",
+                           "completeness", "text_quality", "admission_policy_version")},
+            "provenance": [record.get("provenance", {})],
+        }
+        for existing in reps:
+            if existing.get("source_hash") == entry["source_hash"]:
+                history = list(existing.get("provenance") or [])
+                history.extend(entry["provenance"])
+                existing.update(entry)
+                existing["provenance"] = history
+                break
+        else:
+            reps.append(entry)
+        complete = [rep for rep in reps
+                    if rep.get("complete") and rep.get("evidence_eligible")
+                    and rep.get("path")]
+        current["selected_representation"] = complete[-1]["path"] if complete else ""
+        current["identity_status"] = _status(current.get("identity_status", ""),
+                                              record.get("outcome", ""))
+        current["acquisition_route"] = entry["route"]
+        current["verified_by"] = ("admitted host-search copy: "
+                                  + str(record.get("reason_code", "")))
+        current["search_status"] = "admitted"
+        current.setdefault("admissions", []).append({
+            "outcome": record.get("outcome"), "reason_code": record.get("reason_code"),
+            "source_hash": record.get("source_hash"),
+            "admission_policy_version": record.get("admission_policy_version"),
+        })
+        data["works"] = works
+        return {"source_key": key, "identity_status": current["identity_status"],
+                "selected_representation": current["selected_representation"],
+                "representations": len(reps)}
 
+    return registry_store.mutate(root, change)
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)

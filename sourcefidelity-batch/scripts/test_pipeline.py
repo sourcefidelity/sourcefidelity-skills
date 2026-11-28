@@ -85,6 +85,7 @@ import fetch_web_sources as fws  # noqa: E402
 import works_rescreen as wr  # noqa: E402
 import formatting_audit as fa  # noqa: E402
 import formatting_apply as fap  # noqa: E402
+import formatting  # noqa: E402
 import resolve_unsupplied as ru  # noqa: E402
 import review_metrics as rm  # noqa: E402
 import link_states as ls  # noqa: E402
@@ -8088,6 +8089,7 @@ class SearchApplyTests(unittest.TestCase):
                                                        encoding="utf-8")
             (root / "_work" / "admissions.json").write_text(json.dumps({
                 "records": [{"source_key": "s1", "outcome": "complete",
+                             "evidence_eligible": True, "registered": True,
                              "staged_path": str(source)}]}), encoding="utf-8")
             result = search_apply_cli.run(str(root), "paper")
             self.assertEqual(result["status"], "queued_for_review")
@@ -8105,8 +8107,10 @@ class SearchApplyTests(unittest.TestCase):
                                                        encoding="utf-8")
             (root / "_work" / "admissions.json").write_text(json.dumps({
                 "records": [{"source_key": "s1", "outcome": "complete",
+                             "evidence_eligible": True, "registered": True,
                              "staged_path": str(source)},
                             {"source_key": "s2", "outcome": "identity_only",
+                             "evidence_eligible": False, "registered": True,
                              "staged_path": str(source)}],
             }), encoding="utf-8")
             result = search_apply_cli.run(str(root), "paper", dry_run=True)
@@ -8135,6 +8139,22 @@ class IdentityReadinessTests(unittest.TestCase):
         self.assertFalse(identity_readiness.decide(abstract, "judgment_window")["allowed"])
         self.assertTrue(identity_readiness.decide(
             {"identity_status": "admitted_identity_only"}, "coverage")["allowed"])
+
+    def test_identity_lattice_treats_supplied_and_admitted_identity_only_alike(self):
+        for status in ("supplied_identity_only", "admitted_identity_only"):
+            for use in ("abstract", "coverage"):
+                self.assertTrue(identity_readiness.decide(
+                    {"identity_status": status}, use)["allowed"], (status, use))
+        for status in ("confirmed", "supplied_confirmed", "admitted_confirmed"):
+            for use in ("judgment_window", "recovery", "abstract", "coverage"):
+                self.assertTrue(identity_readiness.decide(
+                    {"identity_status": status}, use)["allowed"], (status, use))
+        self.assertEqual(identity_readiness.acquisition_outcome(
+            {"identity_status": "admitted_identity_only"}), "identity_only")
+        self.assertEqual(identity_readiness.acquisition_outcome(
+            {"identity_status": "supplied_edition_mismatch"}), "edition_mismatch")
+        self.assertEqual(identity_readiness.acquisition_outcome(
+            {"identity_status": "admitted_confirmed"}), "confirmed")
 
     def test_unresolved_reports_identity_unresolved(self):
         decision = identity_readiness.decide({"identity_status": "unresolved"}, "recovery")
@@ -8365,6 +8385,7 @@ class SearchAcquireTests(unittest.TestCase):
                 manifest = search_acquire_cli.run(str(root), str(results))
         self.assertEqual(manifest["verified_count"], 1)
         self.assertEqual(manifest["rejected_count"], 0)
+        self.assertFalse((root / "_work" / "search-acquired.json").exists())
 
 
 class SearchPlanTests(unittest.TestCase):
@@ -8629,6 +8650,31 @@ class RegistryStoreTests(unittest.TestCase):
 
 
 class RegistryRebuildTests(unittest.TestCase):
+    def test_rebuild_merge_keeps_admission_representation_and_readiness(self):
+        previous = {"k": {
+            "representations": [{"path": "/tmp/source.html", "source_hash": "abc",
+                                 "complete": True, "evidence_eligible": True}],
+            "selected_representation": "/tmp/source.html",
+            "identity_status": "admitted_confirmed",
+            "admissions": [{"outcome": "complete", "source_hash": "abc"}],
+            "acquisition_route": "host_search",
+            "search_status": "admitted",
+            "verified_by": "admitted host-search copy",
+            "extraction": "/tmp/text.txt",
+            "text_sha256": "def",
+        }}
+        record = {"identity_status": "unresolved", "representations": [],
+                  "selected_representation": "", "supplied_file": "",
+                  "search_status": "not_searched", "verified_by": "",
+                  "admissions": []}
+        merged = sr.merge_previous_record(record, previous["k"])
+        self.assertEqual(merged["identity_status"], "admitted_confirmed")
+        self.assertEqual(merged["selected_representation"], "/tmp/source.html")
+        self.assertEqual(len(merged["representations"]), 1)
+        self.assertEqual(merged["admissions"][0]["outcome"], "complete")
+        self.assertEqual(merged["search_status"], "admitted")
+        self.assertEqual(merged["extraction"], "/tmp/text.txt")
+
     def test_rebuild_preserves_nonexistence_and_search_blocks(self):
         previous = {"k": {"nonexistence": {"state": "confirmed_absent", "routes": []},
                           "native_script_route": {"status": "completed"},
@@ -9997,6 +10043,22 @@ class FormattingAuditTests(unittest.TestCase):
         self.assertTrue(refs)
 
 
+class FormattingBlockTests(unittest.TestCase):
+    def test_block_round_trip_filters_unknown_kinds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            block = {"paper_id": "P1", "candidates": [
+                {"id": "F1", "kind": "body-title-roman"},
+                {"id": "F2", "kind": "body-title-case"}]}
+            formatting.write_block(root, "P1", block)
+            loaded = formatting.read_block(root, "P1")
+        self.assertEqual([item["id"] for item in loaded["candidates"]], ["F1"])
+
+    def test_missing_block_reads_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(formatting.read_block(Path(tmp), "P1"), {})
+
+
 class FormattingApplyTests(unittest.TestCase):
     def test_every_candidate_is_disposed_and_only_a_cases_are_confirmed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -10042,12 +10104,41 @@ class FormattingApplyTests(unittest.TestCase):
                 {"id": "P2", "text": "The film The Matrix is discussed at length in this detailed paragraph today."},
                 {"id": "P3", "text": "Doe, J. (2020). A book. Publisher."},
             ]}), encoding="utf-8")
-            result = fap.dispose("P1", str(root), dry_run=False)
+            with mock.patch.object(formatting, "render_paper",
+                                   return_value=type("P", (), {"returncode": 0,
+                                                              "stderr": "", "stdout": ""})()):
+                result = fap.dispose("P1", str(root), dry_run=False)
             findings = json.loads((work / "findings.json").read_text(encoding="utf-8"))
         self.assertEqual(result["confirmed"], 2)
         self.assertEqual(findings["formatting_dispositions"]["F1"]["disposition"], "confirmed")
         self.assertEqual(findings["formatting_dispositions"]["F3"]["disposition"], "confirmed")
         self.assertTrue(any("The Matrix" in line for line in findings["summary"]["category_a"]))
+
+    def test_render_failure_restores_findings_and_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (work / "formatting.json").write_text(json.dumps({"candidates": [
+                {"id": "F1", "kind": "reference-hanging-indent-absent",
+                 "paragraph_id": "P3", "text": "Reference entry"}
+            ]}), encoding="utf-8")
+            original = {"works": [], "summary": {"category_a": []}}
+            (work / "findings.json").write_text(json.dumps(original), encoding="utf-8")
+            (work / "candidates.json").write_text(json.dumps({"paragraphs": []}),
+                                                   encoding="utf-8")
+            (root / "P1").mkdir()
+            for name in ("review.md", "ledger.md", "summary.json"):
+                (root / "P1" / name).write_text("original", encoding="utf-8")
+            failed = type("P", (), {"returncode": 1, "stderr": "render failed",
+                                    "stdout": ""})()
+            with mock.patch.object(formatting, "render_paper", return_value=failed):
+                with self.assertRaises(RuntimeError):
+                    fap.dispose("P1", str(root), dry_run=False)
+            self.assertEqual(json.loads((work / "findings.json").read_text()),
+                             original)
+            for name in ("review.md", "ledger.md", "summary.json"):
+                self.assertEqual((root / "P1" / name).read_text(), "original")
 
     def test_undisposed_formatting_candidate_is_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
