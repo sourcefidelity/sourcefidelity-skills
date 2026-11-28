@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R96 identity and task synchronization.** `sync_findings_identity.py` projects confirmed reviewer
+  identities into the registry; `sync_findings_task.py` adds reviewer-found references and occurrence
+  citations to `candidates.json` and inventory dispositions. P240911 now rebuilds to 19 sources,
+  19 references, 20 citations and 3 windows; `claim_panel emit` produces 1 ready packet from the one
+  host-cached page. Pipeline suite: 725 tests.
+
 - **R95/R96 web-window bridge.** Added `cache_host_text.py` for host-fetched page text. The cache
   round-trip works, but a rebuilt P240911 task still emitted 0 ready panel packets because the registry
   source records remain unresolved and `make_task` does not bind the cached page to R1. The next fix is
