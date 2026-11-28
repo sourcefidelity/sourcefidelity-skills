@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **R91/R94 three-pass bounded panel and attribution gate.** The bounded claim path now supports three
+  independent samples with `--samples 3`; two of three agreeing wins, while split/tie/insufficient
+  samples become Not Judged with `samples_split`/`insufficient_samples`, matching the application’s
+  LLM Undecided semantics. The reading gate now recognizes generic audience nouns and named source
+  speakers, so the P240911 C10 shape produces a reported-viewpoint finding instead of `declined`.
+  Direct batch paper-worker panel wiring remains in progress. Pipeline suite: 721 tests.
+
 - **R89–R90 durable source-use guards.** `render_review.validate` now rejects source-key collisions
   and `Not Supported`/`Contradicts` occurrences without a source-level record or
   `source_level_exemption`. The worker contract documents the fields. Status vocabulary is not a

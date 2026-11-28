@@ -21,3 +21,5 @@ API directly; the coordinator asks you to read one request and write one respons
 8. Do not edit the paper, inventory, claims, task, source files, or the report.
 
 One request = one claim = one response. No parallel claims in one model call.
+
+**Three-pass panel.** When the coordinator requests a panel, it asks the same request in three separate contexts. Each worker writes one sample response (`<claim_id>.sample-1.response.json` through `.sample-3.response.json`) and must not see the other samples. Two of three agreeing wins; a tie, opposite-direction split or no shared result is `Not Judged` with `samples_split` and displayed as **LLM Undecided**. A source-access failure is `Not Judged` without a model panel.

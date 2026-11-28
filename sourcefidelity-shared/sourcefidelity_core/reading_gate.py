@@ -39,11 +39,14 @@ ABSOLUTE = (
 )
 ATTRIBUTION_SUBJECTS = re.compile(
     r"(?i)\b(executives|stations|broadcasters|critics|scholars|analysts|"
-    r"officials|regulators|commission|industry|companies|firms|groups)\b")
+    r"officials|regulators|commission|industry|companies|firms|groups|"
+    r"viewers|audiences|fans|users|readers|consumers|the public|people|"
+    r"president|ceo|executive|studio|marvel studios)\b")
 ATTRIBUTION_VERBS = re.compile(
     r"(?i)\b(oppose|opposed|worry|worries|fear|fears|argue|argues|argued|"
     r"claim|claims|claimed|contend|contends|observe|observes|observed|"
-    r"according to|believe|believes|say|says|said|note|notes|noted)\b")
+    r"according to|believe|believes|say|says|said|note|notes|noted|"
+    r"feel|feels|felt|aware|perceive|perceives|perceived)\b")
 AUTHOR_ATTRIBUTION = re.compile(
     r"(?i)\bas\s+[a-z][\w'’-]+(?:\s+(?:et\s+al\.?|and\s+[a-z][\w'’-]+))?"
     r"(?:\s*\(\d{4}[a-z]?\))?\s+"
