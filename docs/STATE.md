@@ -36,6 +36,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 | R43 abstract-only attention | `fetch_abstracts.py`; `abstract_scope.py`; real R37; positive calibration | 616 tests. 7 identity abstracts; 4 real calls/6 claims produced 0 marks; positive calibration produced 1 high-confidence different-subject mark. No Supports/Contradicts and no claim-record change. |
 | R39 long-paper coverage | `_reviews/r37-real` | Done (source-limited): 36 claims, 33 source-unavailable; no sources will be supplied. Envelope verified on 18k synthetic; real-paper result is coverage/performance only. |
 | R60 bounded re-adoption | Fresh TV bounded run, 16 workers | 15/20 verdicts (miss C2, C7, C11, C13, C19); bibliography/hyperlink section complete; 3m11s end-to-end; cost unmeasured; bar not met, bounded stays opt-in. |
+| R96 web-window coverage | P240911 | 19 sources/refs, 20 citations, 10 windows after 13 cached pages; only 1/20 panel packets ready. |
 | R96 identity/task sync | `sync_findings_identity.py`, `sync_findings_task.py` | P240911 rebuilt to 19 sources/19 refs/20 citations/3 windows; panel emits 1 ready packet. |
 | R95/R96 web windows | `cache_host_text.py`; task rebuild | Host text cache works; panel still 0 ready because registry source identity is unresolved and task windows do not bind. |
 | R91 batch panel script | `claim_panel.py` | Emit/record/render three-sample batch panel; fixture covers emit/record; current web-only tasks lack bounded windows. |

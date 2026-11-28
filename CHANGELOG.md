@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R96 web-window coverage measured.** Cached 13 of P240911's 19 source URLs; the rebuilt task has
+  19 sources/references, 20 citations and 10 web windows, but only 1 of 20 claims is packet-ready.
+  Remaining cached pages are not bound to their task citations and 6 URLs are empty/blocked; packet
+  readiness is the next blocker.
+
 - **R96 identity and task synchronization.** `sync_findings_identity.py` projects confirmed reviewer
   identities into the registry; `sync_findings_task.py` adds reviewer-found references and occurrence
   citations to `candidates.json` and inventory dispositions. P240911 now rebuilds to 19 sources,
