@@ -56,9 +56,18 @@ def merge_panel_findings(panel, direct):
     """Keep the direct worker for unpaneled claims; use panel votes where available."""
     direct_by_id = {item.get("id"): item for item in direct.get("occurrences", [])}
     merged = []
+    annotation_fields = ("academic_practice", "apa", "summary_category",
+                         "reading_gate", "issue_types")
     for item in panel.get("occurrences", []):
         direct_item = direct_by_id.get(item.get("id"))
-        if (item.get("not_judged_reason") == "insufficient_samples"
+        if direct_item is not None:
+            for field in annotation_fields:
+                if not item.get(field) and direct_item.get(field):
+                    item[field] = direct_item[field]
+        if (item.get("judgment") == "Not Judged"
+                and item.get("not_judged_reason") in {
+                    "insufficient_samples", "source_missing", "source_unreadable",
+                    "identity_unresolved", "no_window", "over_budget"}
                 and direct_item is not None):
             merged.append(direct_item)
             continue

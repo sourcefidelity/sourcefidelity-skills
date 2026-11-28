@@ -86,6 +86,9 @@ def sync_paper(root, paper):
     by_key = {(normalise(cit.get("marker")), cit.get("paragraph_id", "")): cit
               for cit in citations}
     dispositions = inventory.setdefault("dispositions", {})
+    for ref in inventory.get("references", []) or []:
+        if ref.get("id"):
+            dispositions.setdefault(ref["id"], "confirmed")
     added = []
     for occurrence in inventory.get("occurrences", []) or []:
         marker = occurrence.get("marker", "")
