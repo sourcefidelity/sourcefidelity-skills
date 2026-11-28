@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R98 host-page classification and window fallback.** Host-cached substantive pages can be explicitly
+  classified `full_text` instead of being discarded by the generic block classifier; claim-term
+  fallback produces windows without exact phrase hits. P240911 has 13 windows, but only 1/20 claims is
+  packet-ready because most windows bind to a subset of task citations. Pipeline suite: 726 tests.
+
 - **R98 web-window coverage.** Added a claim-term fallback to `make_task.web_windows`; after caching 13
   of 19 P240911 pages the task has 11 windows, but only 1/20 claims is packet-ready. The remaining
   windows bind to a small subset of task citations; citation/reference binding is the next blocker.

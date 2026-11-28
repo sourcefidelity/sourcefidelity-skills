@@ -21,7 +21,7 @@ import web_cache  # noqa: E402
 
 
 def store(root, url, text, title="", final_url="", status=200,
-          content_type="text/html"):
+          content_type="text/html", classification=""):
     text = str(text or "")
     if not text.strip():
         raise ValueError("host text is empty")
@@ -35,6 +35,8 @@ def store(root, url, text, title="", final_url="", status=200,
         "limitation": "",
         "text": text,
     }
+    if classification:
+        result["classification"] = classification
     folder = web_cache.store(os.path.abspath(root), url, result)
     meta = {
         "url": url, "final_url": result["final_url"], "title": title,
@@ -55,11 +57,13 @@ def main():
     ap.add_argument("--final-url", default="")
     ap.add_argument("--status", type=int, default=200)
     ap.add_argument("--content-type", default="text/html")
+    ap.add_argument("--classification", default="",
+                    help="override cache classification, e.g. full_text after a host read")
     args = ap.parse_args()
     with open(args.text_file, encoding="utf-8") as handle:
         text = handle.read()
     store(args.batch, args.url, text, args.title, args.final_url,
-          args.status, args.content_type)
+          args.status, args.content_type, args.classification)
     return 0
 
 
