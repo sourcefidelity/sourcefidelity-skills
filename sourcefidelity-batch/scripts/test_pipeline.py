@@ -85,6 +85,7 @@ import fetch_web_sources as fws  # noqa: E402
 import works_rescreen as wr  # noqa: E402
 import formatting_audit as fa  # noqa: E402
 import formatting_apply as fap  # noqa: E402
+import claim_panel as cpanel  # noqa: E402
 import formatting  # noqa: E402
 import resolve_unsupplied as ru  # noqa: E402
 import review_metrics as rm  # noqa: E402
@@ -5477,6 +5478,54 @@ class ClaimSampleTests(unittest.TestCase):
             paths = claims_cli.sample_records(work, "C1")
         self.assertEqual([path.name for path in paths],
                          ["C1.sample-1.json", "C1.sample-2.json", "C1.sample-10.json"])
+
+
+class BatchClaimPanelTests(unittest.TestCase):
+    def _fixture(self, root):
+        work = root / "_work" / "P1"
+        work.mkdir(parents=True)
+        statement = "The common market creates a single market."
+        marker = "(Smith, 2020)"
+        reference = {"id": "R1", "verbatim": "Smith, A. (2020). Work."}
+        task = {"candidates": {
+                    "citations": [{"id": "X1", "marker": marker, "paragraph_id": "P1",
+                                   "sentence": statement + " " + marker}],
+                    "references": [reference],
+                    "paragraphs": [{"id": "P1", "text": statement + " " + marker}]},
+                "sources": {"R1": {"source_key": "smith",
+                                   "identity_status": "supplied_confirmed",
+                                   "supplied_file": "source.txt"}},
+                "windows": {"X1": [{"window_id": "X1:R1:1", "printed_page": 5,
+                                    "source_key": "smith", "r_id": "R1",
+                                    "text": statement}]}}
+        inventory = {"occurrences": [{"id": "C1", "candidate_id": "X1",
+                                      "paragraph_id": "P1", "marker": marker,
+                                      "statement": statement, "cited_r_ids": ["R1"]}],
+                     "references": [reference], "works": [], "uncited": [],
+                     "dispositions": {"X1": "confirmed", "R1": "confirmed"},
+                     "coverage": {"paragraphs_scanned": ["P1"]}}
+        (work / "task.json").write_text(json.dumps(task), encoding="utf-8")
+        (root / "P1").mkdir()
+        (root / "P1" / "inventory.json").write_text(json.dumps(inventory),
+                                                    encoding="utf-8")
+
+    def test_emit_and_record_three_samples(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root)
+            self.assertEqual(cpanel.emit(str(root)), 0)
+            request = root / "_work" / "P1" / "panel-requests" / "C1.1.request.json"
+            self.assertTrue(request.exists())
+            packet = json.loads(request.read_bytes())
+            responses = root / "_work" / "P1" / "panel-responses"
+            responses.mkdir()
+            for number in (1, 2, 3):
+                (responses / f"C1.1.sample-{number}.response.json").write_text(json.dumps({
+                    "packet_sha256": packet["packet_sha256"], "judgment": "Not Judged",
+                    "reason": "fixture abstention", "evidence": []}), encoding="utf-8")
+            cpanel.record(str(root), samples=3)
+            samples = sorted((root / "_work" / "P1" / "claim-records").glob("C1.1.sample-*.json"))
+        self.assertEqual(len(samples), 3)
 
 
 class OnePaperOrchestrationTests(unittest.TestCase):

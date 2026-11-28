@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R91 batch panel path.** Added `claim_panel.py emit/record/render --samples 3` for prepared batch
+  tasks, sharing the bounded path’s majority/split semantics and sample files. A fixture covers emit
+  and record. The current 8-paper tasks lack bounded windows for web-only sources, so the direct
+  batch worker contract remains the normal path until task preparation supplies panel packets.
+  Pipeline suite: 722 tests.
+
 - **R91/R94 three-pass bounded panel and attribution gate.** The bounded claim path now supports three
   independent samples with `--samples 3`; two of three agreeing wins, while split/tie/insufficient
   samples become Not Judged with `samples_split`/`insufficient_samples`, matching the application’s
