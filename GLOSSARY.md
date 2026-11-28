@@ -30,6 +30,11 @@ copies respectively. Supplied and manual mappings keep their existing statuses.
 **Registry ingest adapter**: the thin persistence adapter that writes an admission
 record into the source registry without translating its verdicts.
 
+**Identity readiness**: the single policy that answers whether a registry identity may support a
+use — judgment window, recovery, abstract, coverage or reappraisal. It is separate from copy
+admissibility and evidence eligibility; consumers ask this policy rather than matching identity-status
+strings.
+
 **Copy admissibility**: the single policy that answers whether one observed copy
 may establish an affirmative judgment, a negative/absence conclusion, pagination,
 a recovery window or a reappraisal change. Consumers pass the use and the copy

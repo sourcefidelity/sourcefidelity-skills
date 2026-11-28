@@ -105,6 +105,7 @@ from sourcefidelity_core import packet_cache as core_packet_cache  # noqa: E402
 from sourcefidelity_core import abstract_scope as abstract_core  # noqa: E402
 from sourcefidelity_core import admission as core_admission  # noqa: E402
 from sourcefidelity_core import admissibility  # noqa: E402
+from sourcefidelity_core import identity_readiness  # noqa: E402
 from sourcefidelity_core import artifact_transaction  # noqa: E402
 from sourcefidelity_core import bounded_request  # noqa: E402
 from sourcefidelity_core import judgment_guard  # noqa: E402
@@ -8110,6 +8111,46 @@ class SearchApplyTests(unittest.TestCase):
             result = search_apply_cli.run(str(root), "paper", dry_run=True)
         self.assertEqual(result["prepared"], 1)
         self.assertEqual(result["keys"], ["s1"])
+
+
+class IdentityReadinessTests(unittest.TestCase):
+    def test_admitted_complete_is_ready_for_judgment_and_recovery(self):
+        record = {"identity_status": "admitted_confirmed"}
+        for use in ("judgment_window", "recovery", "reappraisal"):
+            decision = identity_readiness.decide(record, use)
+            self.assertTrue(decision["allowed"], use)
+            self.assertEqual(decision["reason"], "")
+
+    def test_admitted_identity_only_is_not_evidence_ready(self):
+        decision = identity_readiness.decide(
+            {"identity_status": "admitted_identity_only"}, "judgment_window")
+        self.assertFalse(decision["allowed"])
+        self.assertEqual(decision["reason"], "identity_only")
+
+    def test_abstract_and_coverage_keep_their_own_sets(self):
+        abstract = {"identity_status": "resolved_external"}
+        self.assertTrue(identity_readiness.decide(abstract, "abstract")["allowed"])
+        self.assertTrue(identity_readiness.decide(abstract, "coverage")["allowed"])
+        self.assertFalse(identity_readiness.decide(abstract, "judgment_window")["allowed"])
+        self.assertTrue(identity_readiness.decide(
+            {"identity_status": "admitted_identity_only"}, "coverage")["allowed"])
+
+    def test_unresolved_reports_identity_unresolved(self):
+        decision = identity_readiness.decide({"identity_status": "unresolved"}, "recovery")
+        self.assertFalse(decision["allowed"])
+        self.assertEqual(decision["reason"], "identity_unresolved")
+        with self.assertRaises(ValueError):
+            identity_readiness.decide({}, "not_a_use")
+
+    def test_recovery_accepts_an_admitted_complete_extraction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            extraction = Path(tmp) / "text.txt"
+            extraction.write_text("A complete admitted page of source text.", encoding="utf-8")
+            record = {"identity_status": "admitted_confirmed",
+                      "extraction": str(extraction)}
+            allowed, reason = core_recovery.eligible(record)
+        self.assertTrue(allowed)
+        self.assertEqual(reason, "")
 
 
 class AdmissionTests(unittest.TestCase):

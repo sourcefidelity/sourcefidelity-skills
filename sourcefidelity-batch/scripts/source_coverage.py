@@ -20,7 +20,8 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                 "sourcefidelity-shared"))
 import paper_index  # noqa: E402
-import batch_paths  # noqa: E402
+import batch_paths
+from sourcefidelity_core import identity_readiness  # noqa: E402
 from sourcefidelity_core import recovery  # noqa: E402
 
 
@@ -69,12 +70,7 @@ def counts_for(records, papers, blockers=None):
             row = out[paper]
             row["works"] += 1
             row["source_keys"].append(record.get("source_key", ""))
-            if record.get("identity_status") in ("supplied_confirmed",
-                                                  "resolved_external",
-                                                  "supplied_identity_only",
-                                                  "admitted_confirmed",
-                                                  "admitted_identity_only",
-                                                  "confirmed"):
+            if identity_readiness.decide(record, "coverage")["allowed"]:
                 row["identity"] += 1
             if record.get("extraction"):
                 row["full_text"] += 1

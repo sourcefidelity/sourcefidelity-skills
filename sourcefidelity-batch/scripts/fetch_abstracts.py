@@ -24,7 +24,8 @@ SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-review", "scripts"))
 sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-shared"))
-import batch_paths  # noqa: E402
+import batch_paths
+from sourcefidelity_core import identity_readiness  # noqa: E402
 import resolve_dois  # noqa: E402
 from sourcefidelity_core import abstract_scope  # noqa: E402
 
@@ -183,9 +184,8 @@ def run(root, paper, force=False):
         key = source.get("source_key") or ""
         record = registry.get(key) or {}
         status = record.get("identity_status") or source.get("identity_status") or ""
-        if status not in {"confirmed", "supplied_confirmed", "admitted_confirmed",
-                           "admitted_identity_only", "possible_match",
-                          "resolved_external"}:
+        if not identity_readiness.decide({**record, "identity_status": status},
+                                         "abstract")["allowed"]:
             continue
         if record.get("extraction"):
             continue
