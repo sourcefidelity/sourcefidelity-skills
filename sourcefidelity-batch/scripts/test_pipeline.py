@@ -5537,6 +5537,23 @@ class FindingsIdentitySyncTests(unittest.TestCase):
         self.assertEqual(works["blocked"]["identity_status"], "unresolved")
 
 
+class WebWindowFallbackTests(unittest.TestCase):
+    def test_cached_web_text_falls_back_to_claim_terms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            url = "https://example.org/a"
+            text = ("Opening background about media markets. The cited statement says the "
+                    "company expanded its distribution to the streaming platform in 2021. "
+                    "More unrelated material follows.")
+            cht.store(root, url, text, "Article")
+            hits = mt.web_windows(root, [{"r_id": "R1", "url": url}],
+                                  ["no exact phrase here"], 2, 1,
+                                  citation={"sentence": "The company expanded its distribution "
+                                                       "to the streaming platform in 2021."})
+        self.assertTrue(hits)
+        self.assertIn("expanded its distribution", hits[0]["text"])
+
+
 class HostWebCacheTests(unittest.TestCase):
     def test_host_text_is_available_to_make_task(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R98 web-window coverage.** Added a claim-term fallback to `make_task.web_windows`; after caching 13
+  of 19 P240911 pages the task has 11 windows, but only 1/20 claims is packet-ready. The remaining
+  windows bind to a small subset of task citations; citation/reference binding is the next blocker.
+  Pipeline suite: 726 tests.
+
 - **R96 web-window coverage measured.** Cached 13 of P240911's 19 source URLs; the rebuilt task has
   19 sources/references, 20 citations and 10 web windows, but only 1 of 20 claims is packet-ready.
   Remaining cached pages are not bound to their task citations and 6 URLs are empty/blocked; packet

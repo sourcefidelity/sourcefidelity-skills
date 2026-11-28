@@ -259,7 +259,7 @@ def find_pos(text, pattern, marks, pages, page_range=None, body_only=False):
         return match.start()
 
 
-def web_windows(root, url_entries, phrases, width, limit=2):
+def web_windows(root, url_entries, phrases, width, limit=2, citation=None):
     """Windows from cached fetched web text, labelled with the final URL."""
     out = []
     for entry in url_entries or []:
@@ -270,6 +270,12 @@ def web_windows(root, url_entries, phrases, width, limit=2):
         if meta.get("classification", "full_text") != "full_text":
             continue  # a block, paywall, abstract or lending page is not evidence
         hits = windows(text, [], {}, phrases, width, None, limit=limit)
+        if not hits and citation is not None:
+            terms = content_terms(citation)
+            hits = windows(text, [], {}, terms, width, None, limit=limit)
+            if not hits:
+                hits = ranked_page_windows(text, [], {}, terms, width, None,
+                                           limit, set())
         text_sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest()
         for hit in hits:
             hit["text_sha256"] = text_sha256
@@ -693,7 +699,7 @@ def source_windows(root, rid, source, phrases, width, limit, cache,
         window_cache.store(root, wkey, hits, status)
     elif source.get("work_kind") == "web" and source.get("url"):
         urls = [{"r_id": rid, "url": source["url"]}]
-        hits = web_windows(root, urls, phrases, width, limit)
+        hits = web_windows(root, urls, phrases, width, limit, citation=citation)
         status.update(status="found" if hits else "web_url")
         if not hits:
             status["urls"] = urls
