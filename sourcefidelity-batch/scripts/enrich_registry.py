@@ -27,6 +27,7 @@ import re
 import sys
 import time
 import tempfile
+import registry_store
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -445,12 +446,11 @@ def main():
     ap.add_argument("--only", default="all", choices=["all", "chapters", "unresolved"])
     args = ap.parse_args()
     root = os.path.abspath(args.batch)
-    path = os.path.join(root, "source_registry.json")
-    data = json.load(open(path, encoding="utf-8"))
+    data = registry_store.load(root, {"works": {}})
     stats = enrich(data["works"], root, limit=args.limit, refresh=args.refresh,
                    dry_run=args.dry_run, only=args.only)
     if not args.dry_run:
-        json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        registry_store.save(root, data)
     print(json.dumps(stats, indent=1))
     return 0
 

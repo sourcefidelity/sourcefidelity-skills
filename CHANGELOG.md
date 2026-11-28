@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R75 registry owner seam.** Added `registry_store.py` as the single load/atomic-save/mutate and
+  admission-status seam for `source_registry.json`; every registry writer now uses it. Extracted
+  `choose_supplied()` so the match-to-identity policy has direct tests, including chapter collection
+  preference and the later-edition floor. A failed replace leaves the previous registry intact.
+  Pipeline suite: 709 tests.
+
 - **R74 identity readiness centralized.** Added `sourcefidelity_core.identity_readiness` with one
   `decide(record, use)` policy for judgment windows, recovery, abstracts, coverage and reappraisal.
   `admitted_confirmed` is now affirmative-ready, fixing the live gap where a complete R48 admission was

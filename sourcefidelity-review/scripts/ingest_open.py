@@ -26,8 +26,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
+BATCH = os.path.join(SKILLS, "sourcefidelity-batch", "scripts")
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-shared"))
+sys.path.insert(0, BATCH)
+import registry_store  # noqa: E402
 from sourcefidelity_core import open_text_pages  # noqa: E402
 
 MAKE_TASK = os.path.join(SKILLS, "sourcefidelity-batch", "scripts", "make_task.py")
@@ -76,8 +79,7 @@ def resolve(root, paper):
 
 def ingest(root, paper="paper", dry_run=False):
     work, task, index = resolve(root, paper)
-    registry_path = os.path.join(root, "source_registry.json")
-    registry = load(registry_path)
+    registry = registry_store.load(root, {"works": {}})
     works = registry.get("works", {})
     sources = task.get("sources", {})
     by_ref = {str(row.get("ref")): row for row in index if isinstance(row, dict)}
@@ -129,7 +131,7 @@ def ingest(root, paper="paper", dry_run=False):
     result = {"schema": "open-ingest-v1", "root": root, "paper": paper,
               "registered": registered, "skipped": skipped, "dry_run": dry_run}
     if not dry_run and registered:
-        write_json(registry_path, registry)
+        registry_store.save(root, registry)
     return result
 
 

@@ -22,7 +22,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 
 | What | How it was verified | Result |
 |---|---|---|
-| Pipeline regressions | `test_pipeline.py` | 702 passed |
+| Pipeline regressions | `test_pipeline.py` | 709 passed |
 | Style and PDF suites | `test_style_signals.py`, `test_pdf_quality.py` | No failures |
 | Installed stamp | `update_check.py --stamp` in `~/.dsh/skills` | `sourcefidelity-review v1.1.2` |
 | Release metadata | `install.sh --check` against the default `latest.json` URL | `1.1.2` notice from `1.1.1`; version, tag and checksum agree |
@@ -36,6 +36,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 | R43 abstract-only attention | `fetch_abstracts.py`; `abstract_scope.py`; real R37; positive calibration | 616 tests. 7 identity abstracts; 4 real calls/6 claims produced 0 marks; positive calibration produced 1 high-confidence different-subject mark. No Supports/Contradicts and no claim-record change. |
 | R39 long-paper coverage | `_reviews/r37-real` | Done (source-limited): 36 claims, 33 source-unavailable; no sources will be supplied. Envelope verified on 18k synthetic; real-paper result is coverage/performance only. |
 | R60 bounded re-adoption | Fresh TV bounded run, 16 workers | 15/20 verdicts (miss C2, C7, C11, C13, C19); bibliography/hyperlink section complete; 3m11s end-to-end; cost unmeasured; bar not met, bounded stays opt-in. |
+| R75 registry owner seam | `registry_store.py`, `source_registry.py` | Atomic load/save/mutate, admission-status policy and `choose_supplied()` direct tests; every registry writer uses the store; 709 tests. |
 | R74 identity readiness | `identity_readiness.py` + five consumers | `admitted_confirmed` now ready for judgment/recovery; one readiness policy replaces six status sets; 702 tests. |
 | R73 Admission seam | `admission.py`, `search_acquire.py` | `admit_registered()` owns registration via an injected adapter; registry failure rolls back staging; 697 tests. |
 | R72 efficiency measured | Batch timings | validate 0.40–0.66 s, registry 0.63–0.79 s, report 0.48–0.55 s, search plan 0.19 s; no rewrite warranted. |

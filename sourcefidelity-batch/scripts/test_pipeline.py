@@ -91,6 +91,7 @@ import link_states as ls  # noqa: E402
 import refresh_pricing as pricing_refresh  # noqa: E402
 import safe_fetch as sf  # noqa: E402
 import source_registry as sr  # noqa: E402
+import registry_store as registry_store_module  # noqa: E402
 import source_coverage as sc  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sourcefidelity-shared"))
 from sourcefidelity_core import acquired as core_acquired  # noqa: E402
@@ -8547,6 +8548,84 @@ class BoundedRequestTests(unittest.TestCase):
         packet = {"claim_id": "C1.1", "claim": "A claim.", "passages": []}
         self.assertEqual(core_claim.request_bytes(packet),
                          bounded_request.encode(packet))
+
+
+class SourceRegistryMatchTests(unittest.TestCase):
+    def test_plain_match_takes_the_highest_score(self):
+        parsed = {"work_kind": "article", "title": "A Work", "container_title": ""}
+        record = {"identity": {"title": "A Work"}}
+        scores = {"b.pdf": (0.7, {"base_score": 0.7}),
+                  "a.pdf": (0.9, {"base_score": 0.9})}
+        with mock.patch.object(sr, "score_file",
+                               side_effect=lambda text, rec, par, path, full: scores[path]):
+            best = sr.choose_supplied(record, parsed, ["b.pdf", "a.pdf"],
+                                      {"a.pdf": "a", "b.pdf": "b"}, {}, lambda path: "")
+        self.assertEqual(best[2], "a.pdf")
+
+    def test_chapter_prefers_the_larger_collection(self):
+        parsed = {"work_kind": "chapter_edited_collection", "title": "Chapter",
+                  "container_title": "Collection", "editors": "Ed"}
+        record = {"identity": {"title": "Chapter"}}
+        detail = {"base_score": 0.8, "author": True, "title_coverage": 0.9}
+        with mock.patch.object(sr, "score_file",
+                               side_effect=lambda text, rec, par, path, full: (0.8, detail)):
+            best = sr.choose_supplied(record, parsed, ["offprint.pdf", "book.pdf"],
+                                      {"offprint.pdf": "x", "book.pdf": "y"},
+                                      {"offprint.pdf": 10, "book.pdf": 200},
+                                      lambda path: "")
+        self.assertEqual(best[2], "book.pdf")
+
+    def test_later_edition_needs_the_base_score_floor(self):
+        parsed = {"work_kind": "article", "title": "A Work", "container_title": ""}
+        record = {"identity": {"title": "A Work"}}
+        detail = {"base_score": 0.5, "later_edition": True}
+        with mock.patch.object(sr, "score_file",
+                               side_effect=lambda text, rec, par, path, full: (0.4, detail)):
+            best = sr.choose_supplied(record, parsed, ["late.pdf"], {"late.pdf": "x"},
+                                      {}, lambda path: "", min_score=0.65)
+        self.assertIsNone(best)
+
+
+class RegistryStoreTests(unittest.TestCase):
+    def test_admission_status_policy_keeps_supplied_and_identity_only(self):
+        self.assertEqual(registry_store_module.status_after_admission(
+            "supplied_confirmed", "complete"), "supplied_confirmed")
+        self.assertEqual(registry_store_module.status_after_admission(
+            "unresolved", "complete"), "admitted_confirmed")
+        self.assertEqual(registry_store_module.status_after_admission(
+            "admitted_confirmed", "identity_only"), "admitted_confirmed")
+        self.assertEqual(registry_store_module.status_after_admission(
+            "unresolved", "identity_only"), "admitted_identity_only")
+
+    def test_mutate_loads_changes_and_saves_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry_store_module.save(str(root), {"works": {"a": {"x": 1}}})
+            result = registry_store_module.mutate(
+                str(root), lambda payload: payload["works"]["a"].update({"y": 2}) or "changed")
+            payload = registry_store_module.load(str(root))
+        self.assertEqual(result, "changed")
+        self.assertEqual(payload["works"]["a"], {"x": 1, "y": 2})
+        self.assertEqual(list(root.glob(".source_registry.*.tmp")), [])
+
+    def test_failed_replace_keeps_the_previous_registry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry_store_module.save(str(root), {"works": {"a": {"x": 1}}})
+            with mock.patch.object(registry_store_module.os, "replace",
+                                   side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    registry_store_module.save(str(root), {"works": {"a": {"x": 2}}})
+            payload = registry_store_module.load(str(root))
+            self.assertEqual(payload["works"]["a"]["x"], 1)
+            self.assertEqual(list(root.glob(".source_registry.*.tmp")), [])
+
+    def test_malformed_registry_uses_the_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "source_registry.json").write_text("{not json", encoding="utf-8")
+            payload = registry_store_module.load(str(root), {"works": {}})
+        self.assertEqual(payload, {"works": {}})
 
 
 class RegistryRebuildTests(unittest.TestCase):
