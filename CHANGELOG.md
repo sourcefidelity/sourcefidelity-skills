@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R76 formatting module.** Moved candidate kinds, DOCX observation, disposition rules, grouping and
+  the findings write into `formatting.py`; `formatting_audit.py` and `formatting_apply.py` are now thin
+  adapters. The findings write goes through `artifact_transaction`, and the stale `body-title-case`
+  claim is removed. Pipeline suite: 709 tests.
+
 - **R75 registry owner seam.** Added `registry_store.py` as the single load/atomic-save/mutate and
   admission-status seam for `source_registry.json`; every registry writer now uses it. Extracted
   `choose_supplied()` so the match-to-identity policy has direct tests, including chapter collection
