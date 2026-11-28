@@ -87,6 +87,8 @@ import formatting_audit as fa  # noqa: E402
 import formatting_apply as fap  # noqa: E402
 import claim_panel as cpanel  # noqa: E402
 import cache_host_text as cht  # noqa: E402
+import sync_findings_identity as sfi  # noqa: E402
+import sync_findings_task as sft  # noqa: E402
 import formatting  # noqa: E402
 import resolve_unsupplied as ru  # noqa: E402
 import review_metrics as rm  # noqa: E402
@@ -5479,6 +5481,60 @@ class ClaimSampleTests(unittest.TestCase):
             paths = claims_cli.sample_records(work, "C1")
         self.assertEqual([path.name for path in paths],
                          ["C1.sample-1.json", "C1.sample-2.json", "C1.sample-10.json"])
+
+
+class FindingsTaskSyncTests(unittest.TestCase):
+    def test_missing_inventory_reference_and_occurrence_are_added(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (root / "P1").mkdir()
+            (work / "candidates.json").write_text(json.dumps({
+                "references": [{"id": "R1", "verbatim": "Smith (2020)."}],
+                "citations": []}), encoding="utf-8")
+            (root / "P1" / "inventory.json").write_text(json.dumps({
+                "references": [{"id": "R1", "verbatim": "Smith (2020)."},
+                               {"id": "R2", "verbatim": "Jones (2021)."}],
+                "occurrences": [{"id": "C1", "marker": "(Jones, 2021)",
+                                 "paragraph_id": "P1", "statement": "A claim.",
+                                 "cited_r_ids": ["R2"]}],
+                "dispositions": {}}), encoding="utf-8")
+            (root / "P1" / "findings.json").write_text(json.dumps({"references": []}),
+                                                       encoding="utf-8")
+            result = sft.sync_paper(str(root), "P1")
+            candidates = json.loads((work / "candidates.json").read_text())
+            inventory = json.loads((root / "P1" / "inventory.json").read_text())
+        self.assertTrue(result["updated"])
+        self.assertEqual(len(candidates["references"]), 2)
+        self.assertEqual(candidates["citations"][0]["marker"], "(Jones, 2021)")
+        self.assertEqual(inventory["dispositions"][candidates["citations"][0]["id"]],
+                         "confirmed")
+
+
+class FindingsIdentitySyncTests(unittest.TestCase):
+    def test_confirmed_identity_is_projected_without_overwriting_supplied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "P1").mkdir()
+            (root / "P1" / "findings.json").write_text(json.dumps({"references": [
+                {"id": "R1", "source_key": "web", "identity_outcome": "confirmed",
+                 "search_status": "not_searched", "identifiers": {"url": "https://example.org/a"}},
+                {"id": "R2", "source_key": "supplied", "identity_outcome": "confirmed",
+                 "identifiers": {"url": "https://example.org/b"}},
+                {"id": "R3", "source_key": "blocked", "identity_outcome": "search_incomplete"},
+            ]}), encoding="utf-8")
+            registry_store_module.save(str(root), {"works": {
+                "web": {"identity_status": "unresolved", "identity": {}},
+                "supplied": {"identity_status": "supplied_confirmed", "identity": {}},
+                "blocked": {"identity_status": "unresolved", "identity": {}},
+            }})
+            sfi.sync(str(root))
+            works = registry_store_module.load(str(root))["works"]
+        self.assertEqual(works["web"]["identity_status"], "confirmed")
+        self.assertEqual(works["web"]["identity"]["url"], "https://example.org/a")
+        self.assertEqual(works["supplied"]["identity_status"], "supplied_confirmed")
+        self.assertEqual(works["blocked"]["identity_status"], "unresolved")
 
 
 class HostWebCacheTests(unittest.TestCase):
