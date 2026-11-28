@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R39 closed as source-limited.** The 18k-word / 140-claim synthetic verifies the long-form envelope
+  (29 Supports, 111 Qualified, 0 Not Judged, 0.269 s render). The real 9.8k-word paper has 36 claims,
+  3 model Not Judged and 33 source-unavailable; the source folder will not be supplied and the open
+  acquisition routes returned 403/reCAPTCHA. This is recorded as a coverage/performance result, not a
+  real-paper quality claim. No further R39 work without new sources.
+
 - **R39 acquisition attempt and opt-in fetch UA.** Tried the R48 bridge on the real 9.8k-word paper's
   open candidates; DOI, PMC and MDPI routes returned HTTP 403 or reCAPTCHA, so no complete copy was
   admitted. Added `SOURCEFIDELITY_FETCH_UA` as an explicit opt-in override; the default remains the
