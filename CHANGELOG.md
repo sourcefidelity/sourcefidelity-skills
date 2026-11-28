@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R60 bounded re-adoption tested and not met.** A fresh Television benchmark run answered all 16
+  claim packets with isolated workers: 15/20 gold verdicts (misses C2, C7, C11, C13, C19), complete
+  bibliography and hyperlink section, 3m11s end-to-end. Worker cost was not measured. The 18/20 bar
+  fails, so `--bounded` stays opt-in and the direct review remains the default.
+
 - **R39 closed as source-limited.** The 18k-word / 140-claim synthetic verifies the long-form envelope
   (29 Supports, 111 Qualified, 0 Not Judged, 0.269 s render). The real 9.8k-word paper has 36 claims,
   3 model Not Judged and 33 source-unavailable; the source folder will not be supplied and the open

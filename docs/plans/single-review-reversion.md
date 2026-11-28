@@ -13,6 +13,7 @@ reappraisal keep every improvement from the last two days.
 | 22 Nov 16m 32s (direct, hand-written) | 16m 32s | $0.1477 | 18/20 | A11 / B7 / 3 uncited | yes |
 | 23 Nov 19m 32s (record-driven + gate) | 19m 32s | $0.1948 | 19/20 | A11 / B9 / 3 uncited | yes |
 | 24 Nov bounded (16 workers, page-mapped) | workers ~2 min + prep, unmeasured | 15/20 | A3 / B6 / 3 uncited | **no** (no bibliography/HL) |
+| 28 Nov bounded rerun (16 isolated workers, fresh) | 3m11s end-to-end; prep 0.39 s | unmeasured (16 workers) | 15/20 | A0 / B1 / HL0 | yes (10 references, hyperlink section) |
 
 The newest single-review work does not improve verdict accuracy over the 13-minute direct run, finds
 fewer issues, costs about twice as much, and the bounded path is not yet a complete review at all.
