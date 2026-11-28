@@ -5484,6 +5484,24 @@ class ClaimSampleTests(unittest.TestCase):
 
 
 class FindingsTaskSyncTests(unittest.TestCase):
+    def test_existing_reference_is_replaced_from_inventory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (root / "P1").mkdir()
+            (work / "candidates.json").write_text(json.dumps({
+                "references": [{"id": "R1", "verbatim": "Wrong old reference."}],
+                "citations": []}), encoding="utf-8")
+            (root / "P1" / "inventory.json").write_text(json.dumps({
+                "references": [{"id": "R1", "verbatim": "Corrected reference."}],
+                "occurrences": [], "dispositions": {}}), encoding="utf-8")
+            (root / "P1" / "findings.json").write_text(json.dumps({"references": []}),
+                                                       encoding="utf-8")
+            sft.sync_paper(str(root), "P1")
+            candidates = json.loads((work / "candidates.json").read_text())
+        self.assertEqual(candidates["references"][0]["verbatim"], "Corrected reference.")
+
     def test_missing_inventory_reference_and_occurrence_are_added(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
