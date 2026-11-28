@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R74 identity readiness centralized.** Added `sourcefidelity_core.identity_readiness` with one
+  `decide(record, use)` policy for judgment windows, recovery, abstracts, coverage and reappraisal.
+  `admitted_confirmed` is now affirmative-ready, fixing the live gap where a complete R48 admission was
+  excluded from judgment windows and recovery as `identity_unresolved`; `admitted_identity_only`
+  remains non-evidence-ready. Pipeline suite: 702 tests.
+
 - **R73 Admission seam completed.** `sourcefidelity_core.admission.admit_registered()` now carries a
   candidate through validation, canonical staging and registry registration using a caller-supplied
   registrar; shared core still does not import a skill. `search_acquire` uses the one terminal seam and

@@ -38,7 +38,8 @@ from reappraise_prepare import file_sha256  # noqa: E402
 import finding_counts  # noqa: E402
 import link_states  # noqa: E402
 import render_review  # noqa: E402
-from sourcefidelity_core import admissibility  # noqa: E402
+from sourcefidelity_core import admissibility
+from sourcefidelity_core import identity_readiness  # noqa: E402
 from sourcefidelity_core import artifact_transaction  # noqa: E402
 
 
@@ -327,8 +328,7 @@ def resolve_identity_findings(data, task, changes, day):
         scoped = [c for c in changes
                   if (c.get("source_key") in aliases if c.get("source_key")
                       else single in aliases)]
-        confirmed = (info.get("identity_status") in ("supplied_confirmed",
-                                                     "admitted_confirmed")
+        confirmed = (identity_readiness.decide(info, "reappraisal")["allowed"]
                      and bool(info.get("identity")))
         if confirmed and not any(c.get("identity_unresolved") for c in scoped):
             resolved.append((key, aliases))

@@ -19,6 +19,7 @@ import os
 import re
 
 from . import admissibility
+from . import identity_readiness
 from . import bounded_request
 from . import claim_assessment as core
 from . import script_detect, segmentation
@@ -30,7 +31,6 @@ MAX_PASSAGES = 3
 MAX_PASSAGE_CHARS = 1200
 MIN_SCORE = 1.2
 MIN_COVERAGE = 0.15
-CONFIRMED = core.CONFIRMED
 VERDICTS = ("Supports", "Qualified or Mixed", "Contradicts", "Not Supported",
             "Not Judged")
 BLOCKED_SCOPES = {"inadequate", "unresolved"}
@@ -477,8 +477,9 @@ def eligible(record):
         return False, "no_extraction"
     if not os.path.exists(extraction):
         return False, "extraction_missing"
-    if (record or {}).get("identity_status") not in CONFIRMED:
-        return False, "identity_unresolved"
+    identity = identity_readiness.decide(record, "recovery")
+    if not identity["allowed"]:
+        return False, identity["reason"]
     observation = dict((record or {}).get("copy_observation") or {})
     scope = (record or {}).get("scope") or {}
     observation.setdefault("status", scope.get("status", ""))

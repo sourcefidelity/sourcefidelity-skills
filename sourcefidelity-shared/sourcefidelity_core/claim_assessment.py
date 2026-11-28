@@ -7,6 +7,7 @@ import json
 import re
 
 from . import admissibility
+from . import identity_readiness
 from . import bounded_request
 
 VERSION = "claim-assessment-v1"
@@ -29,7 +30,6 @@ INSTRUCTIONS = (
     "reason under 400 characters and each contribution under 240 characters; do not restate the "
     "source passage."
 )
-CONFIRMED = {"confirmed", "supplied_confirmed"}
 QUOTES = {'“': '”', '"': '"', '‘': '’'}
 
 
@@ -104,7 +104,7 @@ def passages_for(task, inventory, occurrence):
             decision = (admissibility.decide(observation, "judgment_window")
                         if observation else {"allowed": True})
             if (rid not in cited or not refs.get(rid) or task_refs.get(rid) != refs[rid]
-                    or source.get("identity_status") not in CONFIRMED
+                    or not identity_readiness.decide(source, "judgment_window")["allowed"]
                     or not window.get("source_key")
                     or source.get("source_key") != window.get("source_key")
                     or not decision["allowed"]
