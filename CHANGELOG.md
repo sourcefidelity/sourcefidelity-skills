@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Post-publication direct-versus-bounded note.** Added a planned revisit to
+  `single-review-reversion.md`: the bounded protocol is 15/20 in both runs, complete but weaker on
+  cross-claim synthesis. Any default change requires a fresh ≥18/20 run, measured cost/time, and two
+  stable consecutive runs; R66 carries the revisit.
+
 - **R60 bounded re-adoption tested and not met.** A fresh Television benchmark run answered all 16
   claim packets with isolated workers: 15/20 gold verdicts (misses C2, C7, C11, C13, C19), complete
   bibliography and hyperlink section, 3m11s end-to-end. Worker cost was not measured. The 18/20 bar

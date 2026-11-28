@@ -100,3 +100,53 @@ supplied source folder. It started 11:22 on 24 Nov. It is on source preparation 
 workers, rendering, validation and the batch report. The reversion does not touch the installed batch
 skill it is running; watch for per-paper time, worker failures, and the final completeness/flag
 counts before drawing conclusions about the batch changes.
+
+## 9. Post-publication plan note: revisit direct versus bounded
+
+**Status:** planned, after publication. This note records the open question so the R60 result is not
+mistaken for a settled verdict on the bounded architecture.
+
+**What was settled.** The direct review is the default. Both bounded TV runs scored **15/20** (24 Nov
+and the fresh 28 Nov run with 16 isolated workers), missing C2, C7, C11, C13 and C19. The bounded
+output is now complete, but it loses cross-claim synthesis: A0/B1 on the fresh run versus A11–A24 /
+B7–B9 on the direct runs. The 18/20 re-adoption bar was not met, and the bounded path remains
+opt-in.
+
+**What was not settled.** The R60 run shows a real limitation of the *current packet protocol*, not
+proof that per-claim isolation can never work. Revisit after publication, when R66 starts the
+single-review runtime work.
+
+**Questions to answer on the revisit**
+
+1. Can a bounded variant carry enough cross-claim context — a short paper-level synthesis, an
+   argument map, or a prior/next claim summary — to recover C2/C11/C17-style qualifications without
+   putting the full source in the main context?
+2. Does a hybrid work: bounded workers extract exact evidence and claim-level judgments, then one
+   direct synthesis pass over the claim records finds cross-claim overstatement, reported viewpoint
+   and causal-scope issues?
+3. Can the bounded path measure cost per claim and total cost from the host sidecar, rather than
+   leaving it unmeasured?
+4. Does the bounded path handle a legacy inventory without `expected_source` on uncited entries, or
+   must inventory repair remain a documented prerequisite?
+5. Do two consecutive runs land within one verdict of each other, and is the run stable enough to
+   publish?
+
+**Evidence required before any default change**
+
+- fresh TV run with **≥18/20** gold verdicts, disputed items decided as gold records;
+- complete bibliography, hyperlink section and uncited handling;
+- measured wall time ≤16 min and cost ≤$0.10 from a sidecar, not estimated;
+- no full source read in the main context;
+- two consecutive runs within one verdict;
+- a recorded comparison against the 21 Nov direct baseline (19/20, 13m51s, $0.0906).
+
+**Triggers**
+
+- R66 begins the post-publication single-review runtime reduction;
+- a packet/synthesis design is ready for a fair trial;
+- a publisher-backed fetch route or supplied-source path changes the evidence available to bounded
+  workers, making the 15/20 comparison stale.
+
+**Constraint.** Do not switch the default on the strength of speed alone. The 28 Nov bounded run was
+3m11s, but its verdicts were below both direct runs and its worker cost was unmeasured. The direct
+review remains the default until the complete bar above is met.
