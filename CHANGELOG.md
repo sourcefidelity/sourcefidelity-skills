@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **R73 Admission seam completed.** `sourcefidelity_core.admission.admit_registered()` now carries a
+  candidate through validation, canonical staging and registry registration using a caller-supplied
+  registrar; shared core still does not import a skill. `search_acquire` uses the one terminal seam and
+  no longer hand-builds rejected records, mutates admitted records or calls `discard`. Registry failure
+  rolls back a newly staged copy inside the seam. Fixtures cover success, duplicate hash, registry
+  failure and pure admission. Pipeline suite: 697 tests.
+
 - **Post-publication direct-versus-bounded note.** Added a planned revisit to
   `single-review-reversion.md`: the bounded protocol is 15/20 in both runs, complete but weaker on
   cross-claim synthesis. Any default change requires a fresh ≥18/20 run, measured cost/time, and two

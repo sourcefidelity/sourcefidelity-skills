@@ -8178,6 +8178,69 @@ class AdmissionTests(unittest.TestCase):
             self.assertEqual(ingest["identity_status"], "admitted_identity_only")
             self.assertEqual(ingest["selected_representation"], "")
 
+    def test_registered_admission_returns_registered_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp)
+            body = self._pdf("A Distinctive Work by Smith 2024. " + "Body. " * 300)
+            seen = []
+
+            def registrar(record):
+                seen.append(record)
+                return {"identity_status": "admitted_confirmed",
+                        "selected_representation": record["staged_path"]}
+
+            record = core_admission.admit_registered(
+                str(root), "s1", {"title": "A Distinctive Work",
+                                  "author": "Smith, A", "year": "2024"},
+                body, provenance={"url": "https://example.org/a.pdf"},
+                registrar=registrar)
+            self.assertEqual(record["outcome"], "complete")
+            self.assertTrue(record["registered"])
+            self.assertEqual(record["registration"]["identity_status"],
+                             "admitted_confirmed")
+            self.assertEqual(len(seen), 1)
+            self.assertTrue(Path(record["staged_path"]).exists())
+
+    def test_registered_duplicate_hash_updates_one_representation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp)
+            body = self._pdf("A Distinctive Work by Smith 2024. " + "Body. " * 300)
+            expected = {"title": "A Distinctive Work", "author": "Smith, A",
+                        "year": "2024"}
+
+            def registrar(record):
+                return registry_ingest.ingest(str(root), record)
+
+            first = core_admission.admit_registered(
+                str(root), "s1", expected, body, registrar=registrar)
+            second = core_admission.admit_registered(
+                str(root), "s1", expected, body, registrar=registrar)
+            registry = json.loads((root / "source_registry.json").read_text(encoding="utf-8"))
+            reps = registry["works"]["s1"]["representations"]
+        self.assertTrue(first["registered"])
+        self.assertTrue(second["registered"])
+        self.assertEqual(len(reps), 1)
+        self.assertEqual(reps[0]["source_hash"], first["source_hash"])
+
+    def test_registry_failure_rolls_back_a_new_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp)
+            body = self._pdf("A Distinctive Work by Smith 2024. " + "Body. " * 300)
+
+            def registrar(record):
+                raise RuntimeError("registry write failed")
+
+            record = core_admission.admit_registered(
+                str(root), "s1", {"title": "A Distinctive Work",
+                                  "author": "Smith, A", "year": "2024"},
+                body, registrar=registrar)
+            self.assertEqual(record["outcome"], "rejected")
+            self.assertEqual(record["reason_code"], "registry_error")
+            self.assertFalse(record["registered"])
+            self.assertFalse(record["evidence_eligible"])
+            self.assertEqual(record["staged_path"], "")
+            self.assertFalse((root / "_acquired" / "s1" / "source.pdf").exists())
+
 
 class SearchAcquireTests(unittest.TestCase):
     def test_fetch_reuses_cached_raw_body(self):
@@ -8207,6 +8270,35 @@ class SearchAcquireTests(unittest.TestCase):
         self.assertEqual([row[1] for row in rows],
                          ["https://example.org/1", "https://example.org/2",
                           "https://example.org/3"])
+
+    def test_registry_failure_is_rejected_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "_work").mkdir()
+            (root / "source_registry.json").write_text(json.dumps({"works": {
+                "s1": {"identity_status": "unresolved",
+                       "identity": {"title": "A Distinctive Work", "author": "Smith, A",
+                                    "year": "2024"}},
+            }}), encoding="utf-8")
+            results = root / "results.json"
+            results.write_text(json.dumps({"s1": [{"url": "https://example.org/a",
+                                                   "title": "A Distinctive Work",
+                                                   "authors": ["Smith"], "year": "2024"}]}),
+                               encoding="utf-8")
+            body = (b'<html><head><meta name="citation_title" content="A Distinctive Work">'
+                    b'<meta name="citation_author" content="Smith">'
+                    b'<meta name="citation_publication_date" content="2024">'
+                    b'</head><body>A Distinctive Work by Smith</body></html>')
+            with mock.patch.object(search_acquire_cli, "_fetch",
+                                   return_value=(200, "https://example.org/a",
+                                                 "text/html", body)), \
+                    mock.patch.object(search_acquire_cli.registry_ingest, "ingest",
+                                      side_effect=RuntimeError("write failed")):
+                manifest = search_acquire_cli.run(str(root), str(results))
+            admissions = json.loads((root / "_work" / "admissions.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["verified_count"], 0)
+        self.assertEqual(manifest["rejected_count"], 1)
+        self.assertEqual(admissions["rejected"][0]["reason"], "registry_error")
 
     def test_only_identity_verified_search_copy_is_saved(self):
         with tempfile.TemporaryDirectory() as tmp:

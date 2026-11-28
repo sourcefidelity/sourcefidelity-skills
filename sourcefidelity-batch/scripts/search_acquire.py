@@ -109,32 +109,14 @@ def run(root, results_path):
                 rejected.append({"source_key": key, "url": url,
                                  "reason": f"http_{status}"})
                 continue
-            try:
-                admitted = admission.admit(root, key, identity, body, provenance=provenance)
-            except Exception as exc:
-                admitted = {"source_key": key, "outcome": "rejected",
-                            "reason_code": "internal_error",
-                            "reason_detail": type(exc).__name__,
-                            "evidence_eligible": False, "staged_path": "",
-                            "staged_created": False,
-                            "provenance": provenance,
-                            "source_hash": "", "bytes": len(body)}
+            admitted = admission.admit_registered(
+                root, key, identity, body, provenance=provenance,
+                registrar=lambda record: registry_ingest.ingest(root, record))
             records.append(admitted)
             if admitted["outcome"] == "rejected":
                 rejected.append({"source_key": key, "url": url,
                                  "reason": admitted["reason_code"],
                                  "detail": admitted.get("reason_detail", "")})
-                continue
-            try:
-                registry_ingest.ingest(root, admitted)
-            except Exception as exc:
-                admission.discard(admitted)
-                admitted.update({"outcome": "rejected", "reason_code": "registry_error",
-                                 "reason_detail": type(exc).__name__,
-                                 "evidence_eligible": False})
-                records[-1] = admitted
-                rejected.append({"source_key": key, "url": url,
-                                 "reason": "registry_error", "detail": type(exc).__name__})
                 continue
             verified.append({"source_key": key, "url": final,
                              "path": admitted["staged_path"],
