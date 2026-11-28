@@ -5427,6 +5427,30 @@ class PrepareTextTests(unittest.TestCase):
 
 
 class ClaimSampleTests(unittest.TestCase):
+    def test_three_agreeing_samples_pass(self):
+        judgment, reason, code = claims_cli.sample_panel(
+            ["Supports", "Supports", "Supports"], required=3)
+        self.assertEqual(judgment, "Supports")
+        self.assertEqual(code, "")
+
+    def test_two_of_three_majority_passes(self):
+        judgment, reason, code = claims_cli.sample_panel(
+            ["Supports", "Supports", "Qualified or Mixed"], required=3)
+        self.assertEqual(judgment, "Supports")
+        self.assertEqual(code, "")
+
+    def test_no_majority_becomes_samples_split(self):
+        judgment, reason, code = claims_cli.sample_panel(
+            ["Supports", "Contradicts", "Not Judged"], required=3)
+        self.assertEqual(judgment, "Not Judged")
+        self.assertEqual(code, "samples_split")
+
+    def test_missing_required_sample_is_insufficient(self):
+        judgment, reason, code = claims_cli.sample_panel(
+            ["Supports", "Not Judged"], required=3)
+        self.assertEqual(judgment, "Not Judged")
+        self.assertEqual(code, "insufficient_samples")
+
     def test_three_samples_use_the_majority(self):
         judgment, reason = claims_cli.majority_judgment(
             ["Supports", "Supports", "Qualified or Mixed"])
@@ -6611,6 +6635,21 @@ class ReadingGateTests(unittest.TestCase):
         self.assertEqual(checks["quoted_term"]["category"], "B")
         self.assertEqual(checks["quoted_term"]["source_phrase"], "where practicable")
         self.assertEqual(checks["citation_form"]["category"], "A")
+
+    def test_generic_audience_reaction_with_a_named_source_speaker_is_flagged(self):
+        occurrence = self._occurrence(
+            "Considering that Marvel released too much content, viewers felt as though they "
+            "were ‘doing homework’ instead of watching for entertainment (Wilding, 2025).",
+            "(Wilding, 2025)", sources=[{
+                "r_id": "R18", "source_key": "wilding", "locator": "article body",
+                "evidence": "A new report reveals that Marvel Studios President is aware of "
+                            "the problem, including the fact that watching MCU movies is now "
+                            "more akin to homework than entertainment."}])
+        record = core_gate.analyze(occurrence, [], occurrence["sources"])
+        finding = next(item for item in record["findings"]
+                       if item["check"] == "reported_viewpoint")
+        self.assertEqual(finding["category"], "B")
+        self.assertIn("president", finding["evidence"].casefold())
 
     def test_reported_stakeholder_position_is_not_the_author_assertion(self):
         occurrence = self._occurrence(

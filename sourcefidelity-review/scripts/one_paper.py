@@ -167,6 +167,8 @@ def main(argv=None):
                     help="render claim records and the final review")
     ap.add_argument("--gate", action="store_true",
                     help="run/apply the reading gate before rendering")
+    ap.add_argument("--samples", type=int, default=0,
+                    help="require N sample responses per model-judged claim (0 = single record)")
     ap.add_argument("--claims", default="", help="claim plan for --bounded")
     ap.add_argument("--jobs", type=int, default=4, help="parallel request emitters")
     args = ap.parse_args(argv)
@@ -202,10 +204,12 @@ def main(argv=None):
                                 "category_b": (["uncited substantive passages"]
                                                if inv.get("uncited") else []),
                                 "hyperlinks_missing": []}})
-            render = subprocess.run(
-                [sys.executable, "-I", ASSESS, "--root", args.out, "--paper", "paper",
-                 "--inventory", inventory, "--claims", claims, "render",
-                 "--metadata", metadata_path], capture_output=True, text=True)
+            render_command = [sys.executable, "-I", ASSESS, "--root", args.out,
+                              "--paper", "paper", "--inventory", inventory,
+                              "--claims", claims, "render", "--metadata", metadata_path]
+            if args.samples:
+                render_command += ["--samples", str(args.samples)]
+            render = subprocess.run(render_command, capture_output=True, text=True)
             if render.returncode:
                 raise RuntimeError(render.stderr or render.stdout)
             Path(findings_path).write_bytes(Path(claim_findings).read_bytes())
@@ -248,14 +252,23 @@ def main(argv=None):
             if not name.endswith(".request.json"):
                 continue
             claim_id = name[:-len(".request.json")]
-            response = os.path.join(resp_dir, claim_id + ".response.json")
-            if not os.path.exists(response):
-                continue
-            proc = subprocess.run([sys.executable, "-I", ASSESS, "--root", args.out,
-                                   "--paper", "paper", "--inventory", args.inventory,
-                                   "--claims", claims, "record", claim_id, response],
-                                  capture_output=True, text=True)
-            if proc.returncode == 0:
+            responses = ([(index, os.path.join(
+                            resp_dir, f"{claim_id}.sample-{index}.response.json"))
+                          for index in range(1, args.samples + 1)]
+                         if args.samples else
+                         [(None, os.path.join(resp_dir, claim_id + ".response.json"))])
+            recorded_claim = False
+            for sample, response in responses:
+                if not os.path.exists(response):
+                    continue
+                command = [sys.executable, "-I", ASSESS, "--root", args.out,
+                           "--paper", "paper", "--inventory", args.inventory,
+                           "--claims", claims, "record", claim_id, response]
+                if sample is not None:
+                    command += ["--sample", str(sample)]
+                proc = subprocess.run(command, capture_output=True, text=True)
+                recorded_claim = recorded_claim or proc.returncode == 0
+            if recorded_claim:
                 recorded.append(claim_id)
         subprocess.run([sys.executable, "-I", os.path.join(BATCH, "checkpoint.py"),
                         "--root", args.out, "--paper", "paper",

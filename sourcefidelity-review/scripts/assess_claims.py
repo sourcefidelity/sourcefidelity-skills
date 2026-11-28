@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Emit one bounded request, record its judgment, or assemble a review locally.
 
-Production is one validated response per claim. `record --sample N` stores
-explicit calibration samples separately; render uses their majority only when
-such samples exist. A tie or a Supports/Contradicts split becomes Not Judged.
+Production can use one validated response per claim, or a three-sample panel:
+`record --sample N` stores independent samples and `render --samples 3` requires
+them. The panel majority wins; a tie, opposite-direction split or missing sample
+becomes Not Judged with reason `samples_split`, `insufficient_samples` or
+`model_abstained`, never a silently chosen verdict.
 """
 
 from __future__ import annotations
@@ -101,7 +103,29 @@ def majority_judgment(judgments):
         "majority " + "/".join(f"{name} {count}" for name, count in ranked))
 
 
-def aggregate_samples(packet, paths):
+def sample_panel(judgments, required=0):
+    """(judgment, reason, reason_code) for a sample panel.
+
+    A split, tie or opposite-direction result is Not Judged. The reason code
+    distinguishes a genuine model split (`samples_split`) from an abstention
+    (`model_abstained`); `insufficient_samples` means a required sample never
+    produced a valid response.
+    """
+    valid = [judgment for judgment in judgments if judgment in _SAMPLE_CATEGORY]
+    if required and len(valid) < required:
+        return ("Not Judged", f"{len(valid)} valid sample(s); {required} required",
+                "insufficient_samples")
+    if not valid:
+        return "Not Judged", "no valid sample response", "insufficient_samples"
+    judgment, reason = majority_judgment(valid)
+    if judgment != "Not Judged":
+        return judgment, reason, ""
+    if "split" in reason or "tie" in reason or "opposite directions" in reason:
+        return judgment, reason, "samples_split"
+    return judgment, reason, "model_abstained"
+
+
+def aggregate_samples(packet, paths, required=0):
     """Validate sample responses and return the majority result, if any."""
     records = []
     for path in paths:
@@ -111,18 +135,17 @@ def aggregate_samples(packet, paths):
         except (OSError, ValueError):
             continue
         records.append(response)
-    if not records:
-        return "Not Judged", "no valid sample response", []
-    judgment, reason = majority_judgment([response["judgment"] for response in records])
+    judgment, reason, code = sample_panel(
+        [response["judgment"] for response in records], required)
     if judgment == "Not Judged":
-        return judgment, reason, []
+        return judgment, reason, [], code
     chosen = next(response for response in records if response["judgment"] == judgment)
     sources = core.response_evidence(packet, chosen)
     dissent = [response["judgment"] for response in records
                if response["judgment"] != judgment]
     if dissent:
         reason += "; dissent: " + ", ".join(dissent)
-    return judgment, reason, sources
+    return judgment, reason, sources, ""
 
 
 def bounded_response(path):
@@ -131,7 +154,8 @@ def bounded_response(path):
 
 
 NOT_JUDGED_REASONS = ("source_missing", "source_unreadable", "identity_unresolved",
-                     "no_window", "over_budget", "model_abstained")
+                     "no_window", "over_budget", "model_abstained",
+                     "samples_split", "insufficient_samples")
 
 
 def packet_failure_reason(task, occurrence):
@@ -164,7 +188,7 @@ def packets(task, inventory, plan):
         yield cid, occurrence["id"], packet, limitation
 
 
-def get_result(work, cid, packet, limitation, root=""):
+def get_result(work, cid, packet, limitation, root="", required_samples=0):
     if packet is None:
         return "Not Judged", limitation, [], "packet_failure"
     record = claim_record(work, cid)
@@ -180,9 +204,10 @@ def get_result(work, cid, packet, limitation, root=""):
             return cached["judgment"], " ".join(cached["reason"].split()), sources, (
                 "model_abstained" if cached["judgment"] == "Not Judged" else "")
     samples = sample_records(work, cid)
-    if samples:
-        judgment, reason, sources = aggregate_samples(packet, samples)
-        return judgment, reason, sources, ("model_abstained" if judgment == "Not Judged" else "")
+    if samples or required_samples:
+        judgment, reason, sources, code = aggregate_samples(
+            packet, samples, required_samples)
+        return judgment, reason, sources, code
     try:
         response = bounded_response(record)
         sources = core.response_evidence(packet, response)
@@ -197,14 +222,14 @@ def get_result(work, cid, packet, limitation, root=""):
         "model_abstained" if response["judgment"] == "Not Judged" else "")
 
 
-def assemble(work, paper_id, task, inventory, prepared, metadata):
+def assemble(work, paper_id, task, inventory, prepared, metadata, required_samples=0):
     if not isinstance(metadata, dict) or "occurrences" in metadata:
         raise ValueError("report metadata must be an object without occurrence judgments")
     results = {o["id"]: [] for o in inventory.get("occurrences", [])}
     for cid, oid, packet, limitation in prepared:
         judgment, reason, sources, code = get_result(
             work, cid, packet, limitation,
-            os.path.dirname(os.path.dirname(str(work))))
+            os.path.dirname(os.path.dirname(str(work))), required_samples)
         results[oid].append((judgment, f"{cid}: {judgment}. {reason}", sources, code,
                              packet, limitation))
     annotations = metadata.get("occurrence_annotations", {})
@@ -223,10 +248,10 @@ def assemble(work, paper_id, task, inventory, prepared, metadata):
             codes = [row[3] for row in claims if row[3]]
             if "packet_failure" in codes:
                 reason = packet_failure_reason(task, occurrence)
-            elif codes:
-                reason = "model_abstained"
             else:
-                reason = "model_abstained"
+                reason = next((code for code in
+                               ("samples_split", "insufficient_samples", "model_abstained")
+                               if code in codes), "model_abstained")
         occurrences.append({**occurrence, **annotation, "locator": occurrence["paragraph_id"],
                             "judgment": combined,
                             "not_judged_reason": reason if combined == "Not Judged" else "",
@@ -280,7 +305,10 @@ def main(argv=None):
     record.add_argument("response")
     record.add_argument("--sample", type=int,
                         help="store calibration sample N instead of the production record")
-    modes.add_parser("render", help="render reports from the saved records").add_argument("--metadata")
+    render = modes.add_parser("render", help="render reports from the saved records")
+    render.add_argument("--metadata")
+    render.add_argument("--samples", type=int, default=0,
+                        help="require this many valid sample responses per model-judged claim")
     args = parser.parse_args(argv)
 
     try:
@@ -299,7 +327,8 @@ def main(argv=None):
             return 0
         if args.mode == "render":
             metadata = load(args.metadata) if args.metadata else {}
-            findings = assemble(work, args.paper, task, inventory, prepared, metadata)
+            findings = assemble(work, args.paper, task, inventory, prepared, metadata,
+                                required_samples=args.samples)
             return subprocess.run([sys.executable, "-I", str(BATCH / "render_review.py"),
                                    "--batch", args.root, "--paper", args.paper,
                                    "--inventory", args.inventory, "--findings", str(findings),
