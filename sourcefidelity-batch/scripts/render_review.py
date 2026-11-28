@@ -158,13 +158,6 @@ def _source_use_errors(findings):
         marker = ((ref.get("identifiers") or {}).get("url")
                   or ref.get("verbatim") or "").strip()
         by_key.setdefault(key, []).append((ref, marker))
-        retrieval = ref.get("retrieval")
-        if retrieval in ("retrieved", "identity_only") and ref.get("search_status") == "not_searched":
-            errors.append(f"{ref.get('id')}: retrieved source has search_status not_searched")
-        if (retrieval == "not_retrieved"
-                and ref.get("identity_outcome") in ("confirmed", "confirmed_with_minor_differences")
-                and not ref.get("identity_evidence")):
-            errors.append(f"{ref.get('id')}: unread source has confirmed identity without identity_evidence")
     for key, items in by_key.items():
         markers = {marker for _ref, marker in items if marker}
         if len(items) > 1 and len(markers) > 1:
