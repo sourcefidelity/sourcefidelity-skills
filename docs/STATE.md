@@ -36,6 +36,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 | R43 abstract-only attention | `fetch_abstracts.py`; `abstract_scope.py`; real R37; positive calibration | 616 tests. 7 identity abstracts; 4 real calls/6 claims produced 0 marks; positive calibration produced 1 high-confidence different-subject mark. No Supports/Contradicts and no claim-record change. |
 | R39 long-paper coverage | `_reviews/r37-real` | Done (source-limited): 36 claims, 33 source-unavailable; no sources will be supplied. Envelope verified on 18k synthetic; real-paper result is coverage/performance only. |
 | R60 bounded re-adoption | Fresh TV bounded run, 16 workers | 15/20 verdicts (miss C2, C7, C11, C13, C19); bibliography/hyperlink section complete; 3m11s end-to-end; cost unmeasured; bar not met, bounded stays opt-in. |
+| R84–R88 batch comparison repairs | `source-use-reviews/batch-20261128-2124` | P240911 C10/misrep flag repaired (4 sources); P240909/P240915 analyzed-media restored; P240906 misrep record restored; P240912 statuses normalized; P240914 32 works after key split. Validate 0/0. |
 | R83 acquisition projection | `search_acquire.py`, `search_apply.py` | `search-acquired.json` deleted; consumer reads `evidence_eligible` and `registered`. |
 | R82 identity lattice | `identity_readiness.py`, `acquisition_list.py` | Identity-only sets aligned; acquisition outcome mapping owned once. |
 | R81 registry mutate | `registry_ingest.py`, `registry_store.py` | Ingest uses the production mutate seam; failure leaves the previous registry. |

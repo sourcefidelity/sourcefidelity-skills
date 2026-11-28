@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **R84–R88 comparative batch audit repairs.** Compared the 28 Nov 8-paper batch with the 24 Nov batch
+  and the 22 Nov archive. Repaired P240911 (C10 Not Supported; four source-level misrepresentations;
+  report now flags misrepresentation), restored analyzed-media W entries in P240909/P240915, restored
+  P240906's Croteau misrepresentation record, normalized P240912 source statuses, and split a duplicate
+  Iron Man box-office source key while restoring P240914's work mappings. `validate_batch --strict`
+  is 0/0; the batch report was regenerated.
+
 - **R78–R83 architecture follow-ups.** The registry rebuild now merges previous representation,
   admission, status and extraction fields in the build loop (R78), so neither R73 admission nor R74
   readiness is dropped by `search_apply`. Formatting writes findings plus review/ledger/summary in one
