@@ -55,7 +55,18 @@ ALLOWED_TYPES = ("text/html", "text/plain", "application/xhtml+xml",
                  "application/xml", "text/xml")
 MAX_REDIRECTS = 5
 MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
-UA = "SourceFidelity/1.0 (read-only citation check)"
+DEFAULT_UA = "SourceFidelity/1.0 (read-only citation check)"
+
+
+def _user_agent():
+    """Default identifies the tool; an explicit environment override is opt-in."""
+    return os.environ.get("SOURCEFIDELITY_FETCH_UA") or DEFAULT_UA
+
+
+def _headers(headers):
+    merged = {"User-Agent": _user_agent()}
+    merged.update(headers or {})
+    return merged
 MODE_ENV = "SOURCEFIDELITY_FETCH_MODE"
 
 
@@ -146,7 +157,7 @@ def transport(url, timeout, headers=None, *, addresses):
             return self.do_open(connection(http.client.HTTPSConnection), request,
                                 context=self._context)
 
-    request = urllib.request.Request(url, headers=headers or {"User-Agent": UA})
+    request = urllib.request.Request(url, headers=_headers(headers))
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
                                          PublicHTTP(), PublicHTTPS())
     try:
@@ -169,7 +180,7 @@ AUTO_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler(), NoRedir
 
 def auto_transport(url, timeout, headers=None):
     """Use the OS proxy/VPN path and the default certificate store."""
-    request = urllib.request.Request(url, headers=headers or {"User-Agent": UA})
+    request = urllib.request.Request(url, headers=_headers(headers))
     try:
         return AUTO_OPENER.open(request, timeout=timeout)
     except urllib.error.HTTPError as exc:

@@ -8428,6 +8428,18 @@ class RegistryRebuildTests(unittest.TestCase):
         self.assertEqual(registry["k"]["search"]["status"], "partial")
 
 
+class PublicFetchHeaderTests(unittest.TestCase):
+    def test_user_agent_is_merged_and_can_be_overridden(self):
+        import public_fetch as pf
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SOURCEFIDELITY_FETCH_UA", None)
+            self.assertIn("SourceFidelity", pf._headers({"Accept": "text/html"})["User-Agent"])
+        with mock.patch.dict(os.environ, {"SOURCEFIDELITY_FETCH_UA": "TestBrowser/1.0"}):
+            headers = pf._headers({"Accept": "text/html"})
+        self.assertEqual(headers["User-Agent"], "TestBrowser/1.0")
+        self.assertEqual(headers["Accept"], "text/html")
+
+
 class SourceValidatorTests(unittest.TestCase):
     def _pdf(self, text):
         import pymupdf
