@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import registry_store
 import os
 import pathlib
 import re
@@ -398,8 +399,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     root = pathlib.Path(args.batch)
-    registry_path = root / "source_registry.json"
-    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    registry = registry_store.load(str(root), {"works": {}})
     works = registry.get("works") or {}
     wanted = {k.strip() for k in args.keys.split(",") if k.strip()}
     host = json.loads(pathlib.Path(args.host_search).read_text(encoding="utf-8")) \
@@ -444,8 +444,7 @@ def main(argv=None):
         done += 1
     if not args.plan and not args.dry_run:
         registry["works"] = works
-        registry_path.write_text(json.dumps(registry, ensure_ascii=False, indent=1) + "\n",
-                                 encoding="utf-8")
+        registry_store.save(str(root), registry)
     if args.plan and args.out:
         plan = {"generated": now(),
                 "sources": {key: {"paper": value.get("paper", ""),

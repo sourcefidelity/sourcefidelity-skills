@@ -11,12 +11,12 @@ import argparse
 import json
 import os
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                  "sourcefidelity-shared"))
+import registry_store  # noqa: E402
 
 
 def load(path, default=None):
@@ -28,18 +28,11 @@ def load(path, default=None):
 
 
 def _status(existing, outcome):
-    if existing in {"supplied_confirmed", "supplied_edition_mismatch"}:
-        return existing
-    if outcome == "complete":
-        return "admitted_confirmed"
-    if existing == "admitted_confirmed":
-        return existing
-    return "admitted_identity_only"
+    return registry_store.status_after_admission(existing, outcome)
 
 
 def ingest(root, record):
-    path = os.path.join(root, "source_registry.json")
-    data = load(path)
+    data = registry_store.load(root, {"works": {}})
     key = record.get("source_key", "")
     works = data.get("works") or {}
     if key not in works:
@@ -88,20 +81,7 @@ def ingest(root, record):
         "admission_policy_version": record.get("admission_policy_version"),
     })
     data["works"] = works
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    handle = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
-                                         dir=os.path.dirname(path), delete=False)
-    temp = handle.name
-    try:
-        json.dump(data, handle, ensure_ascii=False, indent=1)
-        handle.write("\n")
-        handle.close()
-        os.replace(temp, path)
-    finally:
-        try:
-            os.unlink(temp)
-        except OSError:
-            pass
+    registry_store.save(root, data)
     return {"source_key": key, "identity_status": current["identity_status"],
             "selected_representation": current["selected_representation"],
             "representations": len(reps)}

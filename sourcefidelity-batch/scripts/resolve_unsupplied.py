@@ -39,6 +39,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                 "sourcefidelity-review", "scripts"))
 import cjk_indexes  # noqa: E402
+import registry_store  # noqa: E402
 import enrich_registry as er  # noqa: E402
 import native_query  # noqa: E402
 from sourcefidelity_core import reference_language  # noqa: E402
@@ -479,8 +480,7 @@ def main():
     if args.limit < 0:
         ap.error("--limit cannot be negative")
     root = os.path.abspath(args.batch)
-    payload = json.load(open(os.path.join(root, "source_registry.json"),
-                             encoding="utf-8"))
+    payload = registry_store.load(root, {})
     registry = payload.get("works", {})
     cache = er.load_cache(root)
     allowlist = sr.uncited_allowlist(root)
@@ -607,8 +607,7 @@ def main():
     sr.apply_structure(registry, root)
     payload["works"] = registry
     payload["generated_at"] = now()
-    json.dump(payload, open(os.path.join(root, "source_registry.json"), "w",
-                            encoding="utf-8"), ensure_ascii=False, indent=1)
+    registry_store.save(root, payload)
     print(json.dumps(stats, indent=1))
     return 0
 

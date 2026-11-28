@@ -52,6 +52,7 @@ from sourcefidelity_core import reference_language, script_detect, segmentation 
 from sourcefidelity_core import understanding as core_understanding  # noqa: E402
 import detect_structure  # noqa: E402
 import source_scope  # noqa: E402
+import registry_store  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -613,6 +614,45 @@ def score_file(text, record, parsed, path="", full_text=""):
         "chapter_author": chapter_author_hit}
 
 
+def choose_supplied(record, parsed, supplied, file_texts, page_counts,
+                    full_text_for, min_score=0.65):
+    """Choose the best supplied file for one parsed reference.
+
+    Matching policy lives here so it can be tested without a registry build:
+    chapter works compare the container and prefer the larger collection; a
+    later edition is accepted only when its base score clears the same floor.
+    """
+    match_parsed = dict(parsed)
+    if parsed["work_kind"] == "chapter_authored_book":
+        match_parsed["title"] = parsed["container_title"]
+        match_parsed["chapter_title"] = parsed["title"]
+    elif parsed["work_kind"] == "chapter_edited_collection":
+        match_parsed["title"] = parsed["container_title"]
+        match_parsed["author"] = parsed["editors"]
+        match_parsed["chapter_title"] = parsed["title"]
+    candidates = []
+    for path in supplied:
+        full_text = (full_text_for(path)
+                     if str(parsed["work_kind"]).startswith("chapter") else "")
+        score, detail = score_file(file_texts.get(path, ""), record,
+                                   match_parsed, path, full_text)
+        edition_ok = (detail.get("later_edition")
+                      and detail.get("base_score", 0) >= max(min_score, 0.65))
+        if score >= max(min_score, 0.65) or edition_ok:
+            candidates.append((detail.get("base_score", score)
+                               if edition_ok else score,
+                               page_counts.get(path, 0), path, detail))
+    if not candidates:
+        return None
+    # A chapter offprint and the full collection can both carry the
+    # collection's front matter; prefer the larger file for chapters.
+    if parsed["work_kind"].startswith("chapter"):
+        candidates.sort(key=lambda c: (c[0], c[1]), reverse=True)
+    else:
+        candidates.sort(key=lambda c: c[0], reverse=True)
+    return candidates[0]
+
+
 def source_candidates(sources):
     found = []
     for pattern in ("*.pdf", "*.html", "*.htm"):
@@ -1045,13 +1085,7 @@ def main():
                 full_text_cache[directory] = ""
         return full_text_cache[directory]
 
-    previous_registry = {}
-    previous_path = os.path.join(root, "source_registry.json")
-    if os.path.exists(previous_path):
-        try:
-            previous_registry = json.load(open(previous_path, encoding="utf-8")).get("works", {})
-        except (OSError, ValueError):
-            previous_registry = {}
+    previous_registry = registry_store.load(root, {}).get("works", {})
     registry = {}
     for key, data in sorted(works.items()):
         parsed = parse_source(data["entries"][0] if data["entries"] else {})
@@ -1114,35 +1148,8 @@ def main():
             record["identity_status"] = "supplied_confirmed"
             record["verified_by"] = "explicit mapping"
         elif supplied and not args.no_auto:
-            match_parsed = dict(parsed)
-            if parsed["work_kind"] == "chapter_authored_book":
-                match_parsed["title"] = parsed["container_title"]
-                match_parsed["chapter_title"] = parsed["title"]
-            elif parsed["work_kind"] == "chapter_edited_collection":
-                match_parsed["title"] = parsed["container_title"]
-                match_parsed["author"] = parsed["editors"]
-                match_parsed["chapter_title"] = parsed["title"]
-            candidates = []
-            for path in supplied:
-                full_text = (full_text_for(path)
-                             if str(parsed["work_kind"]).startswith("chapter") else "")
-                score, detail = score_file(file_texts.get(path, ""), record,
-                                           match_parsed, path, full_text)
-                edition_ok = (detail.get("later_edition")
-                              and detail.get("base_score", 0) >= max(args.min_score, 0.65))
-                if score >= max(args.min_score, 0.65) or edition_ok:
-                    candidates.append((detail.get("base_score", score)
-                                       if edition_ok else score,
-                                       page_counts.get(path, 0), path, detail))
-            best = None
-            if candidates:
-                # A chapter offprint and the full collection can both carry the
-                # collection's front matter; prefer the larger file for chapters.
-                if parsed["work_kind"].startswith("chapter"):
-                    candidates.sort(key=lambda c: (c[0], c[1]), reverse=True)
-                else:
-                    candidates.sort(key=lambda c: c[0], reverse=True)
-                best = candidates[0]
+            best = choose_supplied(record, parsed, supplied, file_texts,
+                                   page_counts, full_text_for, args.min_score)
             if best:
                 staged, route = _stage_if_needed(root, key, best[2], args.sources)
                 record["representations"].append({
@@ -1273,8 +1280,7 @@ def main():
         "aliases": aliases,
         "supplied_files": supplied,
     }
-    json.dump(payload, open(os.path.join(root, "source_registry.json"), "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    registry_store.save(root, payload)
     counts = defaultdict(int)
     for record in registry.values():
         counts[record["identity_status"]] += 1
