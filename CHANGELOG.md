@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R97 partial panel merge.** `claim_panel.render` now uses panel results only where a packet and
+  sufficient samples exist; unpaneled claims keep the direct worker finding, and a panel/direct verdict
+  conflict becomes `Not Judged` / `panel_disagreement`. This lets the prepared-window panel run on the
+  subset of claims that have packets without turning blocked claims into `insufficient_samples`.
+  Pipeline suite: 730 tests.
+
 - **R98 packet-ready coverage improved to 8/20.** Added source-key binding from findings, explicit
   citation `cited_r_ids`, whole-page fallback and missing-registry-record creation. P240911 now has
   20 windows and 8/20 ready panel packets after caching 13 pages; the rest are empty/blocked or
