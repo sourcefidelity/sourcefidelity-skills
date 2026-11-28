@@ -52,6 +52,33 @@ def write_json(path, value):
     temporary.replace(path)
 
 
+def merge_panel_findings(panel, direct):
+    """Keep the direct worker for unpaneled claims; use panel votes where available."""
+    direct_by_id = {item.get("id"): item for item in direct.get("occurrences", [])}
+    merged = []
+    for item in panel.get("occurrences", []):
+        direct_item = direct_by_id.get(item.get("id"))
+        if (item.get("not_judged_reason") == "insufficient_samples"
+                and direct_item is not None):
+            merged.append(direct_item)
+            continue
+        if (item.get("judgment") in ("Supports", "Qualified or Mixed",
+                                     "Contradicts", "Not Supported")
+                and direct_item and direct_item.get("judgment") in
+                ("Supports", "Qualified or Mixed", "Contradicts", "Not Supported")
+                and item["judgment"] != direct_item["judgment"]):
+            conflicted = dict(item)
+            conflicted["judgment"] = "Not Judged"
+            conflicted["not_judged_reason"] = "panel_disagreement"
+            conflicted["note"] = ("Direct worker: " + str(direct_item.get("judgment"))
+                                  + "; panel: " + str(item.get("judgment")))
+            merged.append(conflicted)
+            continue
+        merged.append(item)
+    panel["occurrences"] = merged
+    return panel
+
+
 def papers(root, keys=()):
     wanted = {key.strip() for key in keys if key.strip()}
     return [path for path in sorted(Path(root).glob("P*"))
@@ -152,7 +179,10 @@ def render(root, samples=3, keys=()):
         assembled = assess_claims.assemble(
             work, pid, task, inventory, prepared, metadata,
             required_samples=samples)
-        (folder / "findings.json").write_bytes(Path(assembled).read_bytes())
+        panel_findings = load(assembled)
+        direct = load(findings_path)
+        merged = merge_panel_findings(panel_findings, direct)
+        write_json(findings_path, merged)
         rendered = subprocess.run(
             [sys.executable, "-I", str(HERE / "render_review.py"),
              "--batch", root, "--paper", pid,

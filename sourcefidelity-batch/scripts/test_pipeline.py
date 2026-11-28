@@ -5613,6 +5613,21 @@ class HostWebCacheTests(unittest.TestCase):
 
 
 class BatchClaimPanelTests(unittest.TestCase):
+    def test_unpaneled_claims_fall_back_to_direct_worker(self):
+        panel = {"occurrences": [
+            {"id": "C1", "judgment": "Not Judged", "not_judged_reason": "insufficient_samples"},
+            {"id": "C2", "judgment": "Supports"},
+        ]}
+        direct = {"occurrences": [
+            {"id": "C1", "judgment": "Qualified or Mixed"},
+            {"id": "C2", "judgment": "Contradicts"},
+        ]}
+        merged = cpanel.merge_panel_findings(panel, direct)
+        by_id = {item["id"]: item for item in merged["occurrences"]}
+        self.assertEqual(by_id["C1"]["judgment"], "Qualified or Mixed")
+        self.assertEqual(by_id["C2"]["judgment"], "Not Judged")
+        self.assertEqual(by_id["C2"]["not_judged_reason"], "panel_disagreement")
+
     def _fixture(self, root):
         work = root / "_work" / "P1"
         work.mkdir(parents=True)
