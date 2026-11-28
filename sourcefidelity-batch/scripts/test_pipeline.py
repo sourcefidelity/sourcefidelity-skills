@@ -8634,23 +8634,6 @@ class SourceUseGuardTests(unittest.TestCase):
         errors = rr._source_use_errors(findings)
         self.assertTrue(any("shared by different references" in error for error in errors))
 
-    def test_retrieved_source_cannot_be_not_searched(self):
-        findings = self._findings(ref={"id": "R1", "source_key": "k1", "verbatim": "A source",
-                                       "retrieval": "retrieved", "search_status": "not_searched",
-                                       "identity_outcome": "confirmed"})
-        self.assertTrue(any("search_status not_searched" in error
-                            for error in rr._source_use_errors(findings)))
-
-    def test_blocked_source_needs_identity_evidence_to_be_confirmed(self):
-        findings = self._findings(ref={"id": "R1", "source_key": "k1", "verbatim": "A source",
-                                       "retrieval": "not_retrieved", "search_status": "searched",
-                                       "identity_outcome": "confirmed"})
-        self.assertTrue(any("identity_evidence" in error
-                            for error in rr._source_use_errors(findings)))
-        findings["references"][0]["identity_evidence"] = "URL and title match"
-        self.assertFalse(any("identity_evidence" in error
-                             for error in rr._source_use_errors(findings)))
-
     def test_not_supported_needs_source_level_record_or_exemption(self):
         findings = self._findings(occurrence={"id": "C1", "judgment": "Not Supported",
                                               "cited_r_ids": ["R1"]})

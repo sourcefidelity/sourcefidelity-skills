@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- **R89–R90 durable source-use guards.** `render_review.validate` now rejects source-key collisions,
-  retrieved references marked `not_searched`, blocked pages marked `confirmed` without
-  `identity_evidence`, and `Not Supported`/`Contradicts` occurrences without a source-level record or
-  `source_level_exemption`. The worker contract documents the fields. The repaired 8-paper batch
-  validates 0/0; P240911 remains flagged. Pipeline suite: 718 tests.
+- **R89–R90 durable source-use guards.** `render_review.validate` now rejects source-key collisions
+  and `Not Supported`/`Contradicts` occurrences without a source-level record or
+  `source_level_exemption`. The worker contract documents the fields. Status vocabulary is not a
+  blanket validator rule: `search_status` describes the registry query, not whether a page was read.
+  The repaired 8-paper batch validates 0/0; P240911 remains flagged. Pipeline suite: 716 tests.
 
 - **R84–R88 comparative batch audit repairs.** Compared the 28 Nov 8-paper batch with the 24 Nov batch
   and the 22 Nov archive. Repaired P240911 (C10 Not Supported; four source-level misrepresentations;
