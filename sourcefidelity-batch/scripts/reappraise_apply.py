@@ -385,14 +385,22 @@ def render_summary_data(data, task, judgments, day):
                 src["access_notes"] = note[:500]
     changes = judgments.get("changes", [])
     if changes:
-        data["reappraisal"] = {
-            "date": day,
-            "sources_added": list(task.get("sources", {})),
-            "changed": [{"id": c["id"], "prior": c.get("prior", ""),
-                         "new": c.get("new", "")} for c in changes],
-            "unchanged": judgments.get("unchanged", []),
-            "notes": [judgments.get("notes", "")] if judgments.get("notes") else [],
-        }
+        prior = data.get("reappraisal") if isinstance(data.get("reappraisal"), dict) else {}
+        block = dict(prior) if prior else {}
+        block["date"] = day
+        for field, values in (
+            ("sources_added", list(task.get("sources", {}))),
+            ("changed", [{"id": c["id"], "prior": c.get("prior", ""),
+                          "new": c.get("new", "")} for c in changes]),
+            ("unchanged", judgments.get("unchanged", [])),
+            ("notes", [judgments.get("notes", "")] if judgments.get("notes") else []),
+        ):
+            existing = list(block.get(field) or [])
+            for item in values:
+                if item not in existing:
+                    existing.append(item)
+            block[field] = existing
+        data["reappraisal"] = block
     resolve_identity_findings(data, task, changes, day)
     mis = [m for m in data.get("misrepresented_sources", []) if m.get("r_id") not in
            {c.get("r_id") for c in changes}]

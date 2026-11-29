@@ -295,7 +295,11 @@ def main():
         text_cache = None
         if extraction and os.path.exists(extraction):
             text_cache = make_task.page_index(extraction)
-        for pid in rec.get("papers", []):
+        # A record's "papers" list can lag the per-paper summaries (e.g. after a
+        # key split). When the caller names papers, let the summary decide
+        # whether the paper cites this key instead of silently skipping it.
+        candidate_papers = sorted(set(rec.get("papers", []) or []) | set(wanted or ()))
+        for pid in candidate_papers:
             if wanted and pid not in wanted:
                 continue
             paper_dir = os.path.join(root, pid)
@@ -310,6 +314,17 @@ def main():
                 if src.get("source_key") in key_set:
                     c_ids = src.get("c_ids", []) or []
                     break
+            if not c_ids:
+                # Older summaries sometimes carry an empty c_ids list for a
+                # source; recover the affected occurrences from the findings.
+                findings_path = os.path.join(paper_dir, "findings.json")
+                if os.path.exists(findings_path):
+                    findings = load(findings_path, {})
+                    refs = {r.get("id"): r.get("source_key")
+                            for r in findings.get("references", []) or []}
+                    c_ids = [o.get("id") for o in findings.get("occurrences", []) or []
+                             if any(refs.get(rid) in key_set
+                                    for rid in (o.get("cited_r_ids") or []))]
             if not c_ids:
                 continue
             review = parse_review(open(review_path, encoding="utf-8").read())
