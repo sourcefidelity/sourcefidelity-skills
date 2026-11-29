@@ -348,6 +348,7 @@ def main():
                                                "paper_dir": paper_dir})
             bucket["sources"][key] = {
                 "supplied_file": path, "identity": identity,
+                "identity_status": rec.get("identity_status", ""),
                 "extraction": extraction, "page_map": bound["page_map"],
                 "supplied_sha256": bound["sha256"],
                 "extraction_version": bound.get("extraction_version", ""),
