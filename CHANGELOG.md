@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **OA representation-kind port.** `fetch_open_sources.py` now handles OA
+  locations by kind: PDFs are downloaded and extracted through
+  `resolve_dois.extract_pdf`, HTML landing pages yield repository PDF links, and
+  Europe PMC JATS routes are tried. OpenAlex all-location traversal remains.
+  Suite: 736 tests.
+
 - **R100 edited-collection chapter extraction.** `prepare_source.py` gained a
   `--printed-pages START-END` range and `prepare_collection_chapters.py` attaches
   one range extraction to every chapter record. The Flew (2011) pp. 84–100 chapter
