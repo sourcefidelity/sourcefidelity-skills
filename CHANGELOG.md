@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Bounded OA acquisition started.** A 10-work slice acquired 3 full texts and
+  recorded 7 access-denied outcomes; the open-source index now has 10 entries.
+
 - **R109 flag verification.** P240958 and P240975 source-level records match the
   batch report exactly (3 misrepresented sources; 2 nonexistent sources).
 
