@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **R104 Flew re-review completed.** Four papers re-judged against the supplied
+  pp.84-100 extraction: P240935 C10 Qualified or Mixed; P240936 C1 Qualified or
+  Mixed; P240943 C5 Supports; P240957 C2/C6/C7/C12/C16 Supports. Batch
+  validation clean; stale Flew reference/access notes remain for a metadata pass.
+  Suite: 736 tests.
+
 - **Flew windows restored; ANU OA route narrowed.** Rebuilding the four Flew tasks
   after R100 yields 3/3/5/20 Flew windows. The ANU landing-page route fails inside
   `public_fetch` with `limitation: tls` even though curl returns HTTP 200; live OA
