@@ -63,8 +63,30 @@ def main(argv=None):
     ap.add_argument("--no-wayback", action="store_true")
     ap.add_argument("--search-plan", action="store_true",
                     help="write URL-less title queries to _work/web-search-plan.json")
+    ap.add_argument("--apply-results", default="",
+                    help="JSON list of {source_key,url} discovered by host search")
     args = ap.parse_args(argv)
     root = os.path.abspath(args.batch)
+    if args.apply_results:
+        results = json.load(open(args.apply_results, encoding="utf-8"))
+        if isinstance(results, dict):
+            results = results.get("results") or results.get("works") or []
+        urls = {row["url"]: row["source_key"] for row in results
+                if row.get("url") and row.get("source_key")}
+        fws.fetch_urls(root, urls, allow_wayback=True)
+        import registry_store
+
+        def update(payload):
+            works = payload.setdefault("works", {})
+            for url, key in urls.items():
+                record = works.get(key)
+                if record:
+                    record.setdefault("identity", {})["url"] = url
+            return sorted(urls.values())
+
+        registry_store.mutate(root, update)
+        print(json.dumps({"applied_urls": len(urls)}, indent=1))
+        return 0
     if args.search_plan:
         plan = search_plan(root)
         path = os.path.join(root, "_work", "web-search-plan.json")
