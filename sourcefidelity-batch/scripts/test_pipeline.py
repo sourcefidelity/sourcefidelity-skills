@@ -36,6 +36,7 @@ sys.path.insert(0, REVIEW)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "scripts"))
 
 import acquisition_list as al  # noqa: E402
+import audit_task_freshness as atf  # noqa: E402
 import audit_tasks as at  # noqa: E402
 import document_profile as ats  # noqa: E402
 import text_overlap as overlap  # noqa: E402
@@ -5591,6 +5592,19 @@ class BindingConflictTests(unittest.TestCase):
                   "identity": {"title": "Media as creative industries", "author": "Flew"},
                   "chapter_pages": [84, 100]}
         self.assertEqual(pm.binding_conflicts([("a", record), ("b", record)]), [])
+
+
+class TaskFreshnessTests(unittest.TestCase):
+    def test_changed_extraction_makes_task_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); work = root / "_work" / "P1"; work.mkdir(parents=True)
+            ext = work / "text.txt"; ext.write_text("first", encoding="utf-8")
+            task = {"registry_sha256": "", "sources": {"R1": {
+                "extraction": str(ext), "extraction_sha256": atf.sha(str(ext))}}}
+            (work / "task.json").write_text(json.dumps(task), encoding="utf-8")
+            self.assertEqual(atf.scan(str(root)), [])
+            ext.write_text("changed", encoding="utf-8")
+            self.assertEqual(len(atf.scan(str(root))), 1)
 
 
 class WebWindowFallbackTests(unittest.TestCase):

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Retrieval P2 first increment.** Tasks now record extraction and registry
+  hashes at build; `audit_task_freshness.py` reports changed sources.
+  Suite: 743 tests.
+
 - **Retrieval P1 first increment.** `prepare_matched` refuses to share one
   extraction across distinct chapters of the same volume and writes a binding
   conflict report; chapter records must be extracted by page range. Suite: 742 tests.
