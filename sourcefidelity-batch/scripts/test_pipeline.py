@@ -39,6 +39,7 @@ import acquisition_list as al  # noqa: E402
 import audit_task_freshness as atf  # noqa: E402
 import audit_tasks as at  # noqa: E402
 import prefetch_web as pw  # noqa: E402
+import normalize_retrieval_attempt as nra  # noqa: E402
 import document_profile as ats  # noqa: E402
 import text_overlap as overlap  # noqa: E402
 import confirm_nonexistence as cn  # noqa: E402
@@ -5593,6 +5594,20 @@ class BindingConflictTests(unittest.TestCase):
                   "identity": {"title": "Media as creative industries", "author": "Flew"},
                   "chapter_pages": [84, 100]}
         self.assertEqual(pm.binding_conflicts([("a", record), ("b", record)]), [])
+
+
+class RetrievalAttemptTests(unittest.TestCase):
+    def test_not_judged_gets_reason_and_attempt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); paper=root/'P1'; paper.mkdir()
+            data={'references':[{'id':'R1','retrieval':'not_retrieved'}],
+                  'occurrences':[{'id':'C1','judgment':'Not Judged','cited_r_ids':['R1'],
+                                  'note':'The page returned HTTP 403 and could not be read.'}]}
+            (paper/'findings.json').write_text(json.dumps(data),encoding='utf-8')
+            nra.normalize(str(root))
+            occ=json.load(open(paper/'findings.json'))['occurrences'][0]
+            self.assertEqual(occ['retrieval_attempt'],'attempted_blocked')
+            self.assertEqual(occ['not_judged_reason'],'source_unreadable')
 
 
 class WebPrefetchTests(unittest.TestCase):

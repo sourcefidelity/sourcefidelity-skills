@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **P5/P6 retrieval-attempt normalization.** Every Not Judged occurrence in the
+  batch now carries `retrieval_attempt` and `not_judged_reason`; validation warns
+  when either is missing. Batch causes are now actionable. Suite: 748 tests.
+
 - **P3 host search applied.** Searched all 23 URL-less cited works; 9 URLs were
   identity-useful and applied, and the seven affected papers had tasks rebuilt.
   Batch validation remains clean.
