@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Web-source recovery.** Cached web text is now attached as task windows;
+  nine newly fetched URLs were bound and five papers re-judged (9 claims).
+  Batch totals: Supports 1168, Qualified 354, Not Judged 415, B 1217; report
+  regenerated and validation clean. Suite: 748 tests.
+
 - **P5/P6 retrieval-attempt normalization.** Every Not Judged occurrence in the
   batch now carries `retrieval_attempt` and `not_judged_reason`; validation warns
   when either is missing. Batch causes are now actionable. Suite: 748 tests.

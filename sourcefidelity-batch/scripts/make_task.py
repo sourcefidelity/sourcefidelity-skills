@@ -644,6 +644,21 @@ def match_refs(citation, refs):
                               if "r_id" in member))
 
 
+def attach_web_sources(root, sources):
+    """Bind cached preparation-stage web text as a task window source."""
+    for source in sources.values():
+        if source.get("extraction") or source.get("open_text"):
+            continue
+        url = source.get("url") or ""
+        if not url:
+            continue
+        text, meta = web_cache.text_for(root, url)
+        if text and meta.get("classification") == "full_text":
+            source["open_text"] = os.path.join(web_cache.text_dir(root, url), "text.txt")
+            source["web_fetch_status"] = meta.get("status")
+            source["web_final_url"] = meta.get("final_url") or url
+
+
 def extraction_mismatch(source):
     """True when a supplied extraction does not cover a chapter's cited pages."""
     extraction = source.get("extraction") or ""
@@ -863,6 +878,7 @@ def main():
     for source in sources.values():
         clear_mismatched_extraction(source)
     attach_open_sources(root, sources)
+    attach_web_sources(root, sources)
     windows_by_c = {}
     window_status = {}
     cache = {}
