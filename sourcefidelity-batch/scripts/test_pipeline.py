@@ -5596,6 +5596,16 @@ class BindingConflictTests(unittest.TestCase):
 
 
 class WebPrefetchTests(unittest.TestCase):
+    def test_search_plan_includes_url_less_cited_works(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); (root/'source_registry.json').write_text(json.dumps({'works':{
+                'a':{'citation_count':2,'identity':{'title':'A Work','author':'Smith'}},
+                'b':{'citation_count':2,'identity':{'title':'B Work','url':'https://x/b'}},
+                'c':{'citation_count':0,'identity':{'title':'C Work'}}}}),encoding='utf-8')
+            plan=pw.search_plan(str(root))
+            self.assertEqual([p['source_key'] for p in plan], ['a'])
+            self.assertIn('A Work', plan[0]['query'])
+
     def test_candidates_require_citation_url_and_no_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); (root/'source_registry.json').write_text(json.dumps({'works':{

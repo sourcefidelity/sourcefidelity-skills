@@ -3,6 +3,22 @@
 from __future__ import annotations
 import argparse, collections, glob, json, os
 
+def infer_reason(occurrence):
+    if occurrence.get("not_judged_reason"):
+        return occurrence["not_judged_reason"]
+    note = (occurrence.get("note") or "").casefold()
+    if any(word in note for word in ("no entry", "not in the reference", "unresolved identity",
+                                     "identity unresolved", "no matching reference")):
+        return "identity_unresolved"
+    if any(word in note for word in ("403", "blocked", "captcha", "js shell", "login",
+                                     "not opened", "pdf", "could not be read", "unreadable")):
+        return "source_unreadable"
+    if any(word in note for word in ("no supplied", "no extraction", "no source text",
+                                     "no window", "no copy", "not supplied")):
+        return "no_window"
+    return "unspecified"
+
+
 def collect(root):
     reasons = collections.Counter(); papers = 0; occurrences = 0
     inspected = 0; retrieval_attempts = collections.Counter()
@@ -22,8 +38,14 @@ def collect(root):
         data = json.load(open(path, encoding="utf-8"))
         for occurrence in data.get("occurrences", []) or []:
             if occurrence.get("judgment") == "Not Judged":
-                reasons[occurrence.get("not_judged_reason") or "unspecified"] += 1
+                reasons[infer_reason(occurrence)] += 1
+    try:
+        import audit_task_freshness
+        stale = len(audit_task_freshness.scan(root))
+    except Exception:
+        stale = 0
     return {"papers": papers, "occurrences": occurrences,
+            "stale_tasks": stale,
             "inspected_sources": inspected,
             "retrieval_attempts": dict(retrieval_attempts),
             "not_judged_by_reason": dict(reasons),
