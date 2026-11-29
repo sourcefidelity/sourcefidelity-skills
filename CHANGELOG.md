@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Reappraisal fixes and retrieval-plan adoption.** Ported the Work chat's two
+  `reappraise_prepare` recovery fixes and made `reappraise_apply` merge repeated
+  reappraisal blocks. Adopted `RETRIEVAL_FIXES_PLAN.md` P1–P6 as R120; its P1
+  chapter-aware binding replaces the remaining R100/R105/R112 overlap. Suite:
+  740 tests.
+
 - **P1.3 candidate kinds.** Formatting audit now emits duplicate-reference,
   alphabetisation, citation-ampersand, et-al, initials and punctuation
   candidates. Suite: 740 tests.
