@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **P1.2 closed.** Referral citations are detected, propagated into citation
+  candidates as `use: referral`, and defined in the worker contract with the
+  accuracy exemption.
+
 - **P1.2 candidate propagation.** Citation candidates now carry
   `use: referral` for see-also, cf. and further-reading markers. Suite: 740 tests.
 
