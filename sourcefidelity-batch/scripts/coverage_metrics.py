@@ -44,8 +44,15 @@ def collect(root):
         stale = len(audit_task_freshness.scan(root))
     except Exception:
         stale = 0
+    try:
+        plan = json.load(open(os.path.join(root, "_work", "recovery-plan.json"),
+                             encoding="utf-8"))
+        recoverable = int(plan.get("recoverable", 0) or 0)
+    except (OSError, ValueError):
+        recoverable = 0
     return {"papers": papers, "occurrences": occurrences,
             "stale_tasks": stale,
+            "recoverable_not_judged": recoverable,
             "inspected_sources": inspected,
             "retrieval_attempts": dict(retrieval_attempts),
             "not_judged_by_reason": dict(reasons),

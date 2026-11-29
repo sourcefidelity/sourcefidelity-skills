@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **P3 host-search application and P6 recovery queue.** Host web-search results
+  can be applied with `prefetch_web.py --apply-results FILE`; URLs are fetched,
+  cached and written to the registry. Coverage metrics now include stale tasks
+  and recoverable Not Judged occurrences. Suite: 747 tests.
+
 - **Retrieval P3/P6 progress.** `prefetch_web.py --search-plan` writes title/author
   queries for URL-less cited works; `coverage_metrics.py` infers Not Judged causes
   and counts stale tasks. Batch: 227 source_unreadable, 125 unspecified, 48
