@@ -84,6 +84,32 @@ def openalex_by_doi(doi):
     return _openalex_work(work, result)
 
 
+def europepmc_by_doi(doi):
+    """Europe PMC JATS full text for an OA repository copy, if one exists."""
+    doi = str(doi or "").strip().replace("https://doi.org/", "")
+    if not doi:
+        return {"provider": "europepmc", "found": False, "access_url": "",
+                "limitation": "no_doi"}
+    query = urllib.parse.quote(f'DOI:"{doi}"')
+    url = ("https://www.ebi.ac.uk/europepmc/webservices/rest/search?"
+           f"query={query}&format=json&resultType=core&pageSize=3")
+    data, result = get_json(url, "europepmc")
+    rows = ((((data or {}).get("resultList") or {}).get("result")) or [])
+    if not rows:
+        return {"provider": "europepmc", "found": False, "access_url": "",
+                "limitation": result.get("limitation", "no_results")}
+    row = rows[0]
+    pmcid = str(row.get("pmcid") or "")
+    if not (re.fullmatch(r"PMC\d{1,10}", pmcid)
+            and row.get("isOpenAccess") == "Y" and row.get("inEPMC") == "Y"):
+        return {"provider": "europepmc", "found": True, "access_url": "",
+                "limitation": "not_open_access"}
+    return {"provider": "europepmc", "found": True,
+            "access_url": ("https://www.ebi.ac.uk/europepmc/webservices/rest/"
+                           f"{pmcid}/fullTextXML"),
+            "kind": "xml", "pmcid": pmcid, "limitation": ""}
+
+
 def crossref_pdf_links(doi):
     """PDF links Crossref records for an exact DOI, in declared order."""
     doi = str(doi or "").strip().replace("https://doi.org/", "")
