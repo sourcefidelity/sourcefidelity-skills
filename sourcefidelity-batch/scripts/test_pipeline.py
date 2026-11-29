@@ -5573,6 +5573,26 @@ class FindingsIdentitySyncTests(unittest.TestCase):
         self.assertEqual(works["blocked"]["identity_status"], "unresolved")
 
 
+class BindingConflictTests(unittest.TestCase):
+    def test_two_chapters_sharing_a_volume_are_reported(self):
+        candidates = [
+            ("flew", {"work_kind": "chapter_edited_collection",
+                      "identity": {"title": "Media as creative industries", "author": "Flew"},
+                      "chapter_pages": [84, 100]}),
+            ("christopherson", {"work_kind": "chapter_edited_collection",
+                                "identity": {"title": "Hard jobs in Hollywood", "author": "Christopherson"},
+                                "chapter_pages": [121, 141]}),
+        ]
+        conflicts = pm.binding_conflicts(candidates)
+        self.assertEqual(len(conflicts), 2)
+
+    def test_same_chapter_records_do_not_conflict(self):
+        record = {"work_kind": "chapter_edited_collection",
+                  "identity": {"title": "Media as creative industries", "author": "Flew"},
+                  "chapter_pages": [84, 100]}
+        self.assertEqual(pm.binding_conflicts([("a", record), ("b", record)]), [])
+
+
 class WebWindowFallbackTests(unittest.TestCase):
     def test_cached_page_without_terms_becomes_whole_page_window(self):
         with tempfile.TemporaryDirectory() as tmp:

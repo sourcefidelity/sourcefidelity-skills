@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Retrieval P1 first increment.** `prepare_matched` refuses to share one
+  extraction across distinct chapters of the same volume and writes a binding
+  conflict report; chapter records must be extracted by page range. Suite: 742 tests.
+
 - **Reappraisal fixes and retrieval-plan adoption.** Ported the Work chat's two
   `reappraise_prepare` recovery fixes and made `reappraise_apply` merge repeated
   reappraisal blocks. Adopted `RETRIEVAL_FIXES_PLAN.md` P1–P6 as R120; its P1
