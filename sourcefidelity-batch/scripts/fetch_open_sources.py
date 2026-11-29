@@ -19,6 +19,8 @@ import re
 import sys
 import time
 import urllib.parse
+import tempfile
+import safe_fetch
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -98,6 +100,57 @@ def try_text(provider_name, url):
             "classification": classification, "text": text}
 
 
+def try_pdf(provider_name, url):
+    """Download a PDF location, extract text, and classify it as a source copy."""
+    try:
+        result = safe_fetch.fetch(url, include_body=True, max_bytes=50_000_000)
+        body = result.get("body") or b""
+        if body[:4] != b"%PDF":
+            return {"provider": provider_name, "access_url": url,
+                    "limitation": "not_pdf"}
+        with tempfile.TemporaryDirectory(prefix="sf-oa-pdf-") as tmp:
+            path = os.path.join(tmp, "source.pdf")
+            with open(path, "wb") as handle:
+                handle.write(body)
+            extraction = resolve_dois.extract_pdf(path, tmp)
+            directory = extraction.get("dir") or ""
+            text = ""
+            if directory:
+                text_path = os.path.join(directory, "text.txt")
+                if os.path.exists(text_path):
+                    text = open(text_path, encoding="utf-8", errors="replace").read()
+        if not text:
+            return {"provider": provider_name, "access_url": url,
+                    "limitation": "pdf_text_empty"}
+        return {"provider": provider_name, "access_url": url,
+                "classification": classify_extracted(text), "text": text}
+    except Exception as exc:  # noqa: BLE001 - acquisition failure is a limitation
+        return {"provider": provider_name, "access_url": url,
+                "limitation": type(exc).__name__}
+
+
+def pdf_links(text, base_url):
+    """Absolute PDF/download links from a repository landing page."""
+    links = []
+    for href in re.findall(r'href=["\']([^"\']+)["\']', text or "", re.I):
+        href = href.strip()
+        if not re.search(r'(?:\.pdf(?:[?#]|$)|/download(?:[?#]|$))', href, re.I):
+            continue
+        links.append(urllib.parse.urljoin(base_url, href))
+    return list(dict.fromkeys(links))
+
+
+def try_landing(provider_name, url):
+    """Fetch an HTML landing page and return its PDF candidates."""
+    text, result = transport.get_text(url, provider_name)
+    if not text:
+        return [], {"provider": provider_name, "access_url": url,
+                    "limitation": result.get("limitation", "empty")}
+    links = pdf_links(text, str(result.get("final_url") or url))
+    return links, {"provider": provider_name, "access_url": url,
+                   "classification": web_cache.classify_text(text)}
+
+
 def resolve(record):
     """Best open copy for one registry work, or a recorded limitation."""
     ident = identity_of(record)
@@ -130,28 +183,44 @@ def resolve(record):
         oa = providers.openalex_search(title, ident["author"], ident["year"])
     urls = []
     if oa.get("access_url"):
-        urls.append(("openalex", oa["access_url"]))
+        urls.append(("openalex", oa["access_url"], "landing"))
     for location in oa.get("locations") or []:
-        for url in (location.get("pdf_url"), location.get("landing_page_url")):
-            if url and url not in {item[1] for item in urls}:
-                urls.append(("openalex_location", url))
+        if location.get("pdf_url"):
+            urls.append(("openalex_location", location["pdf_url"], "pdf"))
+        if location.get("landing_page_url"):
+            urls.append(("openalex_location", location["landing_page_url"], "landing"))
     if ident.get("doi"):
+        epmc = providers.europepmc_by_doi(ident["doi"])
+        if epmc.get("access_url"):
+            urls.append(("europepmc", epmc["access_url"], "xml"))
         for url in providers.crossref_pdf_links(ident["doi"]):
-            if url not in {item[1] for item in urls}:
-                urls.append(("crossref", url))
-    for provider_name, url in urls:
+            urls.append(("crossref", url, "pdf"))
+    seen = set()
+    for provider_name, url, kind in urls:
+        if url in seen:
+            continue
+        seen.add(url)
+        if kind == "xml":
+            text, result = transport.get_text(url, provider_name)
+            if text and len(text.split()) >= 300:
+                return {"provider": provider_name, "access_url": url,
+                        "classification": "full_text", "text": text}
+            continue
         attempt = try_text(provider_name, url)
         if attempt.get("classification") == "full_text":
             return attempt
-        # A repository landing page often links its accepted manuscript PDF.
-        if attempt.get("text"):
-            for pdf_url in re.findall(r'href=["\']([^"\']+\.pdf[^"\']*)', attempt["text"], re.I):
-                if pdf_url.startswith("/"):
-                    base = urllib.parse.urlsplit(url)
-                    pdf_url = f"{base.scheme}://{base.netloc}{pdf_url}"
-                nested = try_text("repository_pdf", pdf_url)
-                if nested.get("classification") == "full_text":
-                    return nested
+        if kind == "pdf" or re.search(r'\.pdf(?:[?#]|$)', url, re.I):
+            pdf_attempt = try_pdf(provider_name, url)
+            if pdf_attempt.get("classification") == "full_text":
+                return pdf_attempt
+        links, _attempt = try_landing(provider_name, url)
+        for pdf_url in links:
+            if pdf_url in seen:
+                continue
+            seen.add(pdf_url)
+            nested = try_pdf("repository_pdf", pdf_url)
+            if nested.get("classification") == "full_text":
+                return nested
     ia = providers.ia_search(title, ident["year"])
     if ia.get("classification") == "full_text" and ia.get("text_url"):
         attempt = try_text("internet_archive", ia["text_url"])

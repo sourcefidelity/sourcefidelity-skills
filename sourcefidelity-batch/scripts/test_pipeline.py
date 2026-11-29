@@ -82,6 +82,7 @@ import render_review as rr  # noqa: E402
 import validate_batch as vb  # noqa: E402
 import uncited_adjudicate as ua  # noqa: E402
 import fetch_web_sources as fws  # noqa: E402
+import fetch_open_sources as fos  # noqa: E402
 import works_rescreen as wr  # noqa: E402
 import formatting_audit as fa  # noqa: E402
 import formatting_apply as fap  # noqa: E402
@@ -3482,6 +3483,7 @@ class RetrievalPortTests(unittest.TestCase):
                                return_value={"access_url": "https://example.org/oa.pdf"}), \
                 mock.patch.object(fos.providers, "crossref_pdf_links",
                                   return_value=["https://example.org/a.pdf"]), \
+                mock.patch.object(fos, "try_pdf", return_value={"limitation": "blocked"}), \
                 mock.patch.object(fos, "try_text", side_effect=fake_text):
             result = fos.resolve(record)
         self.assertEqual(result["provider"], "crossref")
@@ -5657,6 +5659,17 @@ class WaybackTests(unittest.TestCase):
         def fetch(url, **kwargs):
             return {"status": 200, "body": json.dumps({"archived_snapshots": {}}).encode()}
         self.assertIsNone(core_wayback.archived_snapshot("https://example.org/a", fetch))
+
+
+class OpenSourceLocationTests(unittest.TestCase):
+    def test_repository_landing_page_pdf_links_are_absolute(self):
+        html = ('<a href="/files/paper.pdf">PDF</a> '
+                '<a href="https://repo.example/download?id=1">Download</a> '
+                '<a href="/about">About</a>')
+        links = fos.pdf_links(html, "https://repo.example/handle/1")
+        self.assertIn("https://repo.example/files/paper.pdf", links)
+        self.assertIn("https://repo.example/download?id=1", links)
+        self.assertNotIn("https://repo.example/about", links)
 
 
 class WebFetchConversionTests(unittest.TestCase):
