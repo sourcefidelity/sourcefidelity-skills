@@ -383,9 +383,6 @@ def main():
                 w(f"  - {s['source']} — {evidence(s['search'], 240)}")
         else:
             w("- **Unverifiable sources:** none.")
-        if r.get("formatting_notes"):
-            w(f"- **Formatting notes (not categorised):** {r['formatting_notes']}. "
-              f"See the review for the entries affected.")
         w(f"- **Review:** [{pid}/review.md]({r['review_path']})\n")
 
     w("## Cohort text overlap\n")
@@ -490,8 +487,8 @@ def main():
           f"the recomputed flags. The recomputed values are used in this report; the summary "
           f"values were the subagent's provisional judgement. |")
     if missing_schema:
-        w(f"| {', '.join(missing_schema)} | schema 1 | Summaries lack `sources`, "
-          f"`formatting_notes`; the acquisition ranking was built by "
+        w(f"| {', '.join(missing_schema)} | schema 1 | Summaries lack `sources`; "
+          f"the acquisition ranking was built by "
           f"parsing ledgers. Their Category B counts include unverifiable sources, so do not "
           f"compare them with schema-3 papers without that difference. |")
     if old_schema:
@@ -503,10 +500,7 @@ def main():
     w(f"- **Thresholds used:** misrepresentation ≥ {MISREP_THRESHOLD} distinct sources; "
       f"fabrication risk ≥ {FAB_NONEXISTENT_THRESHOLD} nonexistent sources (unverifiable sources "
       f"do not count); source pattern ≥ {SOURCE_PATTERN_THRESHOLD} papers.")
-    w("- **Formatting notes** are informational and are not counted as Category A or B findings. "
-      "They cover heading wording, indent depth, dash style, spacing, `&` versus `and`, *et al.*, "
-      "initials and place of publication. An analyzed film or media text without a reference "
-      "entry is a Category A finding, not a formatting note.")
+    w("- **Formatting findings** are Category A: body-title italics and case, reference element italics, hanging indent, reference-list heading wording, `&` versus `and` in the wrong citation form, an incorrect *et al.* form, author initials inside an in-text citation, and misplaced citation punctuation. Indent depth beyond the hanging indent, dash style, place of publication and generic spacing are not reported. An analyzed film or media text without a reference entry is Category A, not a formatting note.")
     w("- **Unverifiable** means a documented search did not locate the work. It is reported for "
       "acquisition, not as a finding that the work is invented.")
     w("- **Independence:** one subagent context per paper, each reading only its own paper and "

@@ -10404,6 +10404,32 @@ class FormattingAuditTests(unittest.TestCase):
         refs = [c for c in result["candidates"] if c["kind"].startswith("reference")]
         self.assertTrue(refs)
 
+    def test_pdf_paper_is_unavailable_not_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "P1"))
+            os.makedirs(os.path.join(tmp, "_work", "P1"))
+            pdf = os.path.join(tmp, "P1", "paper.pdf")
+            with open(pdf, "wb") as handle:
+                handle.write(b"%PDF-1.4\n")
+            with open(os.path.join(tmp, "_work", "P1", "paper.json"), "w") as handle:
+                json.dump({"paper_id": "P1", "path": pdf}, handle)
+            result = fa.audit("P1", tmp)
+        self.assertFalse(result["available"])
+        self.assertEqual(result["candidates"], [])
+        self.assertEqual(result["reason"], "no DOCX run data")
+
+    def test_unreadable_docx_is_unavailable_not_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "P1"))
+            os.makedirs(os.path.join(tmp, "_work", "P1"))
+            with open(os.path.join(tmp, "P1", "paper-masked.docx"), "wb") as handle:
+                handle.write(b"not a zip")
+            with open(os.path.join(tmp, "_work", "P1", "paper.json"), "w") as handle:
+                json.dump({"paper_id": "P1"}, handle)
+            result = fa.audit("P1", tmp)
+        self.assertFalse(result["available"])
+        self.assertTrue(result["reason"].startswith("unreadable DOCX"))
+
 
 class FormattingBlockTests(unittest.TestCase):
     def test_block_round_trip_filters_unknown_kinds(self):

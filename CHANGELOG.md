@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **R106 bounded OA acquisition completed.** Three 15-minute runs processed all
+  889 eligible works: 350 + 325 + 214. Final index: 10 full texts, 899 limited.
+  Acquired texts were attached to 10 papers and the batch report regenerated;
+  validation remains clean.
+
+- **PDF formatting audit fixed.** `formatting.audit` now treats a non-DOCX paper
+  and an unreadable DOCX as unavailable instead of raising `BadZipFile`, and
+  `formatting_audit.py` isolates one paper's failure from the rest of the batch.
+  Regression tests cover a PDF paper and a corrupt DOCX. Suite: 738 tests.
+
+- **Category A formatting reconciled; port backlog recorded.** The worker
+  contract, batch report, schema example and field rules now agree that
+  `&`/`and`, *et al.*, initials, heading wording and citation punctuation are
+  Category A, and the legacy `formatting_notes` field is removed from the schema.
+  The app-to-skill review's remaining work is in `docs/PLAN.md` §4.
+
 - **R114 bounded OA worker mode completed; installed overlay.** OA acquisition now
   defaults to 4 workers, 25-work slices, a 900 s deadline and per-slice
   checkpoints. New scripts were overlaid into the installed skill while keeping

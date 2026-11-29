@@ -101,7 +101,7 @@ The worker must use the general-purpose agent type, because it writes files. The
 
 ```json
 {
-  "schema_version": "4",
+  "schema_version": "5",
   "paper_id": "string",
   "word_counts": {"total": 0, "text": 0, "references": 0},
   "occurrences": {
@@ -116,7 +116,6 @@ The worker must use the general-purpose agent type, because it writes files. The
   "works_discussed": 0,
   "uncited_passages": 0,
   "category_a_findings": 0,
-  "formatting_notes": 0,
   "category_b": {"citation_findings": 0, "uncited_passages": 0},
   "sources": [
     {
@@ -197,7 +196,6 @@ Rules for the fields:
 - `sources[].search_status`: `searched | partial | not_searched`, per the protocol's adapter rule. Only `searched` may be recorded as `unverifiable`. A work left `partial` or `not_searched` because an adapter was rate-limited, circuit-broken or unreachable is a review limitation, not a finding about the work, and it is excluded from the acquisition ranking.
 - `adapter_failures`: one entry per adapter that prevented a search, with the service name, its state at the time (`rate_limited`, `down`, `auth_required`, `slow`), the timestamp, and the `source_key`s left unanswered. Optional for older summaries; when present it drives the report's availability section.
 - `review_metrics`: optional coordinator-owned provenance. `runs` holds one entry per review or reappraisal run with `phase`, `model`, `duration_ms`, `started_at`, `completed_at`, `usage` (`input_tokens`, `output_tokens`, `cache_read_tokens`, `total_tokens`), `cost_status` and `estimated_cost_usd`. Missing usage is `not_recorded`, never zero. The review block and batch aggregate are rendered from this object; the worker does not self-report it.
-- `formatting_notes`: the count of uncategorised formatting notes recorded in the review (heading wording, indent depth, dash style, spacing, `&` versus `and`, *et al.*, initials, place of publication). An analyzed film, programme or game without a reference entry, or without its first in-text citation, is Category A and is not a formatting note. This field never feeds the A or B counts.
 - `category_a_findings` and `category_b`: counts of the protocol's Category A and Category B findings. `category_b.citation_findings` covers citation- and reference-level B findings and **excludes** unverifiable sources, which are recorded in `unverifiable_sources` instead. `category_b.uncited_passages` equals `uncited_passages`.
 - `misrepresented_sources`: only confirmed **source-content misrepresentation** or misquotation: the cited source does not contain the attributed claim, or the paper quotes it inaccurately. Do **not** include patchwriting, uncited paraphrase, missing links, or ordinary Qualified/Mixed judgments here.
 - `nonexistent_sources`: only works affirmatively shown not to exist (publisher/index confirmation, impossible bibliographic details). Missing access is not nonexistence.
