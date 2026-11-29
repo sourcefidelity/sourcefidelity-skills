@@ -38,6 +38,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "scripts
 import acquisition_list as al  # noqa: E402
 import audit_task_freshness as atf  # noqa: E402
 import audit_tasks as at  # noqa: E402
+import prefetch_web as pw  # noqa: E402
 import document_profile as ats  # noqa: E402
 import text_overlap as overlap  # noqa: E402
 import confirm_nonexistence as cn  # noqa: E402
@@ -5592,6 +5593,17 @@ class BindingConflictTests(unittest.TestCase):
                   "identity": {"title": "Media as creative industries", "author": "Flew"},
                   "chapter_pages": [84, 100]}
         self.assertEqual(pm.binding_conflicts([("a", record), ("b", record)]), [])
+
+
+class WebPrefetchTests(unittest.TestCase):
+    def test_candidates_require_citation_url_and_no_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); (root/'source_registry.json').write_text(json.dumps({'works':{
+                'a':{'citation_count':2,'identity':{'url':'https://x/a'}},
+                'b':{'citation_count':2,'identity':{}},
+                'c':{'citation_count':2,'identity':{'url':'https://x/c'},'supplied_file':'s.pdf'},
+                'd':{'citation_count':0,'identity':{'url':'https://x/d'}}}}),encoding='utf-8')
+            self.assertEqual([k for k,_ in pw.candidates(str(root))], ['a'])
 
 
 class TaskFreshnessTests(unittest.TestCase):
