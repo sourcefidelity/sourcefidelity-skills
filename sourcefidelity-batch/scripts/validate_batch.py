@@ -249,7 +249,8 @@ def report_total_errors(root, summaries):
     if not os.path.exists(path) or not summaries:
         return []
     total_line = next((line for line in open(path, encoding="utf-8")
-                       if line.startswith("| **Total** |")), "")
+                       if line.startswith("| **Total** |")
+                       and len([cell for cell in line.strip().strip("|").split("|")]) >= 10), "")
     if not total_line:
         return []
     cells = [cell.strip() for cell in total_line.strip().strip("|").split("|")]
