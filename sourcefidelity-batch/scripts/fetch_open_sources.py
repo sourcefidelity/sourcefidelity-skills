@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib.parse
 import tempfile
 from pathlib import Path
@@ -242,16 +243,22 @@ def resolve(record):
             "limitation": limitation}
 
 
-def collect(root, limit=0, dry_run=False, only=()):
+def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
+            deadline_seconds=0):
     started = time.monotonic()
     works = registry_works(root)
     allowlist_path = os.path.join(root, "_work", "uncited-allowlist.json")
-    allowlist = set()
     try:
         allowlist = set(load(allowlist_path, {}))
     except (TypeError, ValueError):
         allowlist = set()
-    index, found, limited, uncited = {}, 0, 0, 0
+    index_path = os.path.join(root, "_work", "open_sources.json")
+    os.makedirs(os.path.dirname(index_path), exist_ok=True)
+    index = load(index_path, {})
+    if not isinstance(index, dict):
+        index = {}
+    eligible = []
+    uncited = 0
     for key, record in works.items():
         if only and key not in only:
             continue
@@ -259,34 +266,57 @@ def collect(root, limit=0, dry_run=False, only=()):
                 and key not in allowlist):
             uncited += 1
             continue
-        if limit and found + limited >= limit:
-            break
         if (record.get("selected_representation") or record.get("supplied_file")
                 or record.get("extraction")):
             continue
-        ident = identity_of(record)
-        if not ident["title"]:
+        if key in index:
             continue
-        result = resolve(record)
+        if not identity_of(record)["title"]:
+            continue
+        eligible.append((key, record))
+    slice_size = max(1, int(slice_size or 25))
+    workers = max(1, int(workers or 1))
+    found = sum(1 for value in index.values()
+                if value.get("classification") == "full_text")
+    limited = len(index) - found
+    processed = 0
+    for offset in range(0, len(eligible), slice_size):
+        if deadline_seconds and time.monotonic() - started >= deadline_seconds:
+            break
+        batch = eligible[offset:offset + slice_size]
         if dry_run:
+            for _key, record in batch:
+                resolve(record)
+                processed += 1
             continue
-        if result.get("text"):
-            stored = store_text(root, key, result["provider"], result["access_url"],
-                                result["text"], result["classification"])
-            index[key] = stored
-            found += 1
-        else:
-            index[key] = {"provider": result.get("provider", ""),
-                          "access_url": result.get("access_url", ""),
-                          "classification": "unavailable",
-                          "limitation": result.get("limitation", "")}
-            limited += 1
-    path = os.path.join(root, "_work", "open_sources.json")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(index, handle, ensure_ascii=False, indent=1)
-    result = {"works": len(works), "open_text": found, "limited": limited,
+        with ThreadPoolExecutor(max_workers=min(workers, len(batch))) as pool:
+            futures = {pool.submit(resolve, record): (key, record)
+                       for key, record in batch}
+            for future in as_completed(futures):
+                key, _record = futures[future]
+                try:
+                    result = future.result()
+                except Exception as exc:  # noqa: BLE001 - one work cannot stop the slice
+                    result = {"provider": "", "access_url": "",
+                              "limitation": type(exc).__name__}
+                if result.get("text"):
+                    index[key] = store_text(root, key, result["provider"],
+                                            result["access_url"], result["text"],
+                                            result["classification"])
+                    found += 1
+                else:
+                    index[key] = {"provider": result.get("provider", ""),
+                                  "access_url": result.get("access_url", ""),
+                                  "classification": "unavailable",
+                                  "limitation": result.get("limitation", "")}
+                    limited += 1
+                processed += 1
+        with open(index_path, "w", encoding="utf-8") as handle:
+            json.dump(index, handle, ensure_ascii=False, indent=1)
+    result = {"works": len(works), "eligible": len(eligible),
+              "processed": processed, "open_text": found, "limited": limited,
               "uncited_skipped": uncited, "dry_run": dry_run,
+              "workers": workers, "slice_size": slice_size,
               "wall_seconds": round(time.monotonic() - started, 3)}
     Path(os.path.join(root, "_work", "acquisition_metrics.json")).write_text(
         json.dumps({"schema": "acquisition-metrics-v1", **result}, indent=1) + "\n",
@@ -301,10 +331,15 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--only", default="",
                     help="comma-separated source keys; default all unresolved works")
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--slice-size", type=int, default=25)
+    ap.add_argument("--deadline-seconds", type=int, default=900,
+                    help="wall-clock budget; 0 means no deadline")
     args = ap.parse_args()
     only = tuple(part.strip() for part in args.only.split(",") if part.strip())
     print(json.dumps(collect(os.path.abspath(args.batch), args.limit,
-                             args.dry_run, only), indent=1))
+                             args.dry_run, only, args.workers,
+                             args.slice_size, args.deadline_seconds), indent=1))
     return 0
 
 
