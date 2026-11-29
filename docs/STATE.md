@@ -13,7 +13,7 @@
 | Latest published release | `v1.1.2`, with the release asset and `sha256` recorded in `latest.json` on `main` |
 | `latest.json` availability | On `main`; stable `1.1.2` only |
 | Installed copy | `~/.dsh/skills`, version `1.1.2`, channel `dev`; shared core included; shared venv intact |
-| Test suites | 738 pipeline tests. Style and PDF suites passed. |
+| Test suites | 735 pipeline tests. Style and PDF suites passed. |
 | Docs check | `scripts/check_docs.py`: one hard budget (`AGENTS.md`), per-section targets with warnings for `ARCHITECTURE.md`/`STATE.md`, a shape warning when a status document turns into a log, and a guard that keeps the `CHANGELOG.md` archive out of releases |
 
 The package now contains the review, batch and reappraisal skills, the dossier-first workflow, the source pack, the open-access and host-state fetch helpers, and the weekly update check with the release installer.
@@ -22,7 +22,7 @@ The package now contains the review, batch and reappraisal skills, the dossier-f
 
 | What | How it was verified | Result |
 |---|---|---|
-| Pipeline regressions | `test_pipeline.py` | 738 passed |
+| Pipeline regressions | `test_pipeline.py` | 735 passed |
 | Style and PDF suites | `test_style_signals.py`, `test_pdf_quality.py` | No failures |
 | Installed stamp | `update_check.py --stamp` in `~/.dsh/skills` | `sourcefidelity-review v1.1.2` |
 | Release metadata | `install.sh --check` against the default `latest.json` URL | `1.1.2` notice from `1.1.1`; version, tag and checksum agree |

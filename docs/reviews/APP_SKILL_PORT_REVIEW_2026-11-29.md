@@ -5,7 +5,7 @@
 **Skills:** `sourcefidelity/sourcefidelity-skills-work` at `f4eb5b4`; 155 Python files, about 47k lines including tests.
 **Scope:** what the skills have carried over from the application, what they have not, and what is worth carrying over next.
 
-This is a source-level review. No live provider, model or OCR call was made. The executed checks were the offline batch suite (738 tests, pass) and `scripts/check_docs.py` (pass, with the existing `ARCHITECTURE.md`/`STATE.md` warnings). Five read-only audits covered retrieval, identity/extraction, citation/reference checks, judgment/evidence, and reporting/workflow; their claims were spot-checked against both trees.
+This is a source-level review. No live provider, model or OCR call was made. The executed checks were the offline batch suite (735 tests, pass) and `scripts/check_docs.py` (pass, with the existing `ARCHITECTURE.md`/`STATE.md` warnings). Five read-only audits covered retrieval, identity/extraction, citation/reference checks, judgment/evidence, and reporting/workflow; their claims were spot-checked against both trees.
 
 **Terms.** *Ported* means the capability exists with the same purpose. *Adapted* means the same idea implemented for a prompt-first, local, file-based skill; almost every port is a rewrite, not a copy. *Partial* names what is missing. *Out of scope* means application machinery the skills deliberately do not reproduce. The application is a reference implementation, not a target: the skills already exceed it in several areas, and some application behavior should not be ported.
 
@@ -147,7 +147,7 @@ Two findings were fixed while preparing this review; the rest are tracked in [PL
 ```sh
 # installed shared venv, Python 3.12
 ~/.dsh/skills/sourcefidelity-review/.venv/bin/python -I sourcefidelity-batch/scripts/test_pipeline.py
-# Ran 738 tests in 82.4s — OK
+# Ran 735 tests in 157.5s — OK
 
 ~/.dsh/skills/sourcefidelity-review/.venv/bin/python scripts/check_docs.py
 # ok, with the existing ARCHITECTURE/STATE section warnings

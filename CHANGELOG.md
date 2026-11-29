@@ -15,7 +15,7 @@
 - **PDF formatting audit fixed.** `formatting.audit` now treats a non-DOCX paper
   and an unreadable DOCX as unavailable instead of raising `BadZipFile`, and
   `formatting_audit.py` isolates one paper's failure from the rest of the batch.
-  Regression tests cover a PDF paper and a corrupt DOCX. Suite: 738 tests.
+  Regression tests cover a PDF paper and a corrupt DOCX. Suite: 735 tests.
 
 - **Category A formatting reconciled; port backlog recorded.** The worker
   contract, batch report, schema example and field rules now agree that
