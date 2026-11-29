@@ -657,6 +657,8 @@ def attach_web_sources(root, sources):
             source["open_text"] = os.path.join(web_cache.text_dir(root, url), "text.txt")
             source["web_fetch_status"] = meta.get("status")
             source["web_final_url"] = meta.get("final_url") or url
+            source["open_url"] = meta.get("final_url") or url
+            source["open_provider"] = "web"
 
 
 def extraction_mismatch(source):
