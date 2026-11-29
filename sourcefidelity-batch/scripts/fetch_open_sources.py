@@ -20,11 +20,11 @@ import sys
 import time
 import urllib.parse
 import tempfile
-import safe_fetch
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import safe_fetch  # noqa: E402
 import web_cache  # noqa: E402
 from retrieval import providers, transport  # noqa: E402
 REVIEW = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sourcefidelity-review", "scripts")
