@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **P3 host search applied.** Searched all 23 URL-less cited works; 9 URLs were
+  identity-useful and applied, and the seven affected papers had tasks rebuilt.
+  Batch validation remains clean.
+
 - **P3 host-search application and P6 recovery queue.** Host web-search results
   can be applied with `prefetch_web.py --apply-results FILE`; URLs are fetched,
   cached and written to the registry. Coverage metrics now include stale tasks
