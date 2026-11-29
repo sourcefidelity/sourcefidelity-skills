@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **R100 edited-collection chapter extraction.** `prepare_source.py` gained a
+  `--printed-pages START-END` range and `prepare_collection_chapters.py` attaches
+  one range extraction to every chapter record. The Flew (2011) pp. 84–100 chapter
+  was extracted from the supplied Jin/Winseck collection and attached to three
+  registry records; the acquisition list drops it from the top waiting copies.
+  Test suite: 735 tests.
+
 - **Acquisition and supplied-chapter repairs.** `make_task` now rejects a supplied
   extraction whose printed pages do not overlap the cited chapter range; the four
   misattached Flew/Christopherson tasks were repaired. Acquisition categories now
