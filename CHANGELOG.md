@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R114 bounded OA worker mode completed; installed overlay.** OA acquisition now
+  defaults to 4 workers, 25-work slices, a 900 s deadline and per-slice
+  checkpoints. New scripts were overlaid into the installed skill while keeping
+  the session render/validation hotfixes; backup retained.
+
 - **Bounded OA acquisition started.** A 10-work slice acquired 3 full texts and
   recorded 7 access-denied outcomes; the open-source index now has 10 entries.
 
