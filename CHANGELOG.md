@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **R117 report/summary parity.** `validate_batch` now compares the batch report
+  Total row against the current summaries for occurrences, verdict counts, A and
+  B. The reappraised 117-paper report validates with A 657 / B 1,210.
+
 - **R108 installed-skill reconciliation.** Ported the session hotfixes into the
   branch, updated the affected tests for the new prepare-source signature and
   hyperlink floor, reinstalled the branch, and revalidated the 117-paper batch

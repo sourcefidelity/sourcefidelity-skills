@@ -232,6 +232,37 @@ def check_nonexistence(root, pid, summary, registry):
     return errors
 
 
+def report_total_errors(root, summaries):
+    """Compare the batch report's Total row with the current summaries."""
+    path = os.path.join(root, "batch_report.md")
+    if not os.path.exists(path) or not summaries:
+        return []
+    total_line = next((line for line in open(path, encoding="utf-8")
+                       if line.startswith("| **Total** |")), "")
+    if not total_line:
+        return []
+    cells = [cell.strip() for cell in total_line.strip().strip("|").split("|")]
+    try:
+        reported = {"total": int(cells[1]), "supports": int(cells[2]),
+                    "qualified": int(cells[3]), "contradicts": int(cells[4]),
+                    "not_supported": int(cells[5]), "not_judged": int(cells[6]),
+                    "a": int(cells[7]), "b": int(cells[8])}
+    except (IndexError, ValueError):
+        return ["batch_report Total row is not parseable"]
+    actual = {key: 0 for key in reported}
+    for summary in summaries:
+        occ = summary.get("occurrences") or {}
+        actual["total"] += int(occ.get("total", 0) or 0)
+        for key in ("supports", "qualified", "contradicts", "not_supported", "not_judged"):
+            actual[key] += int(occ.get(key, 0) or 0)
+        actual["a"] += int(summary.get("category_a_findings", 0) or 0)
+        category_b = summary.get("category_b") or {}
+        actual["b"] += int(category_b.get("citation_findings", 0) or 0)
+        actual["b"] += int(category_b.get("uncited_passages", 0) or 0)
+    return [f"batch_report Total {key}={reported[key]} != summaries {actual[key]}"
+            for key in reported if reported[key] != actual[key]]
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--batch", required=True)
@@ -263,6 +294,13 @@ def main():
         format_warns = check_formatting(root, pid) if summary else []
         errors += [f"{pid}: {e}" for e in errs + ferrs + nerrs]
         warnings += [f"{pid}: {w}" for w in warns + fwarns + format_warns]
+    summaries = []
+    for path in files:
+        try:
+            summaries.append(json.load(open(path, encoding="utf-8")))
+        except ValueError:
+            pass
+    errors += report_total_errors(root, summaries)
     print(json.dumps({"papers": len(files), "errors": errors, "warnings": warnings,
                       "ok": not errors}, ensure_ascii=False, indent=1))
     return 0 if not errors or not args.strict else 1
