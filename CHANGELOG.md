@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Retrieval P3/P6 progress.** `prefetch_web.py --search-plan` writes title/author
+  queries for URL-less cited works; `coverage_metrics.py` infers Not Judged causes
+  and counts stale tasks. Batch: 227 source_unreadable, 125 unspecified, 48
+  no_window, 20 identity_unresolved. Suite: 747 tests.
+
 - **Retrieval P2 auto-scoped recovery.** Freshness audit `--plan` writes
   `_work/recovery-plan.json` with changed sources and the Not Judged C IDs they
   affect. Suite: 745 tests.

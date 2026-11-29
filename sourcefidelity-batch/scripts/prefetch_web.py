@@ -32,13 +32,47 @@ def candidates(root):
     return out
 
 
+def search_plan(root):
+    """URL-less cited works that a host title search should cover."""
+    works = json.load(open(os.path.join(root, "source_registry.json"), encoding="utf-8")).get("works", {})
+    plan = []
+    for key, record in works.items():
+        if record.get("selected_representation") or record.get("supplied_file") or record.get("extraction"):
+            continue
+        if int(record.get("citation_count") or 0) <= 0:
+            continue
+        identity = record.get("identity") or {}
+        if identity.get("url"):
+            continue
+        title = identity.get("title") or ""
+        if not title:
+            continue
+        plan.append({"source_key": key, "title": title,
+                     "author": identity.get("author", ""),
+                     "year": identity.get("year", ""),
+                     "query": " ".join(part for part in
+                                       (title, identity.get("author", ""),
+                                        identity.get("year", "")) if part)[:300]})
+    return plan
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--batch", required=True)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--no-wayback", action="store_true")
+    ap.add_argument("--search-plan", action="store_true",
+                    help="write URL-less title queries to _work/web-search-plan.json")
     args = ap.parse_args(argv)
     root = os.path.abspath(args.batch)
+    if args.search_plan:
+        plan = search_plan(root)
+        path = os.path.join(root, "_work", "web-search-plan.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump({"schema": "web-search-plan-v1", "works": plan},
+                  open(path, "w", encoding="utf-8"), indent=1)
+        print(json.dumps({"url_less_works": len(plan)}, indent=1))
+        return 0
     items = candidates(root)
     if args.limit:
         items = items[: args.limit]
