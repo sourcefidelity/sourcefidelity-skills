@@ -27,6 +27,13 @@ Return `findings.json`. For each occurrence, judge the exact statement:
 - `Contradicts` — affirmative evidence conflicts.
 - `Not Supported` — adequate inspection shows the source does not establish it.
 - `Not Judged` — access or coverage prevents a defensible assessment; record why.
+Record a per-source `use` for each cited reference: `evidence`, `example`,
+`opposing_view`, `framework`, `further_reading` or `referral`. A citation introduced
+by `see also`, `cf.` or `for further reading` is a referral: it is not evidence for
+the statement and must not receive an accuracy finding. If the marker mixes a claim
+citation and a referral (`(Jones, 2021; see also Smith, 2020)`), judge Jones and
+record Smith as referral.
+
 
 Each candidate citation may carry `evidence_selection`: numbered sentences selected from its bounded windows by a host model pass or the conservative fallback, with `sentence_id`, `page_index`, `start`, `end`, `reason` and exact `text`. Use those sentences as the compact evidence packet for the claim; they are presentation evidence, not proof of support or absence. An empty selection means no sentence was selected, not that the source lacks the claim. When the selection is inadequate, inspect the window or call `lookup.py` and record the limitation.
 

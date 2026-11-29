@@ -515,6 +515,30 @@ def _closest_cjk_phrase(quote, sentence):
     return best[1] if best[0] >= 0.5 else ""
 
 
+REFERRAL_CUE = re.compile(
+    r"(?i)\b(?:see\s+also|cf\.?|for\s+further\s+reading|further\s+reading)\b")
+_REFERRAL_TAIL = re.compile(
+    r"(?i)(?:see\s+also|cf\.?|for\s+further\s+reading|further\s+reading)\s*[:,]?\s*([^;)]+)")
+
+
+def referral_entries(occurrence):
+    """Citation members introduced as referral/background, e.g. ``see also``."""
+    text = " ".join(str(occurrence.get(key) or "") for key in ("marker", "statement"))
+    return list(dict.fromkeys(match.group(1).strip(" .;")
+                              for match in _REFERRAL_TAIL.finditer(text)))
+
+
+def citation_use(occurrence):
+    """Coarse per-source use for a referral-aware worker.
+
+    ``referral`` means the citation points to further reading rather than
+    evidence for the statement; otherwise the worker must classify the use.
+    """
+    if referral_entries(occurrence):
+        return "referral"
+    return occurrence.get("use") or "unclassified"
+
+
 def check_citation_form(occurrence, references, sources=None):
     """A/B checks that do not need source text: reference presence, comma, quote locator."""
     findings = []
