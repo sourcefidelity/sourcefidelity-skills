@@ -154,6 +154,7 @@ def check_findings(root, pid):
                                render_review.load(os.path.join(folder, "task.json")))
     except SystemExit as exc:
         return [f"{pid} {exc}"], []
+    warns = []
     summary_path = os.path.join(root, pid, "summary.json")
     if os.path.exists(summary_path):
         try:
@@ -172,6 +173,16 @@ def check_findings(root, pid):
                     return [f"{pid} {message}" for message in ledger_errors], []
             except (OSError, ValueError, KeyError) as exc:
                 return [f"{pid} uncited ledger unreadable: {exc}"], []
+        missing_reason = [o.get("id") for o in f.get("occurrences", []) or []
+                          if o.get("judgment") == "Not Judged"
+                          and not o.get("not_judged_reason")]
+        missing_attempt = [o.get("id") for o in f.get("occurrences", []) or []
+                           if o.get("judgment") == "Not Judged"
+                           and not o.get("retrieval_attempt")]
+        if missing_reason:
+            warns.append(f"Not Judged without reason: {', '.join(missing_reason[:6])}")
+        if missing_attempt:
+            warns.append(f"Not Judged without retrieval_attempt: {', '.join(missing_attempt[:6])}")
         counts = finding_counts.render_counts(f)
         if summary:
             errors = artifact_parity_errors(f, summary)
@@ -183,7 +194,7 @@ def check_findings(root, pid):
                 errors.append(f"summary B {found_b} != findings B {counts['B']}")
             if errors:
                 return errors, []
-    return [], []
+    return [], warns
 
 
 def check_formatting(root, pid):
