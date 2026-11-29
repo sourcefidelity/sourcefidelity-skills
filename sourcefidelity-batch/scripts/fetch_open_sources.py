@@ -101,8 +101,28 @@ def try_text(provider_name, url):
             "classification": classification, "text": text}
 
 
-def try_pdf(provider_name, url):
-    """Download a PDF location, extract text, and classify it as a source copy."""
+def pdf_identity_ok(text, record):
+    """A cheap front-matter identity gate for an acquired PDF."""
+    identity = (record or {}).get("identity") or {}
+    title = identity.get("title") or ""
+    author = identity.get("author") or ""
+    year = str(identity.get("year") or "")
+    head = (text or "")[:12000].casefold()
+    words = [word for word in re.findall(r"[a-z0-9]{4,}", title.casefold())]
+    significant = set(words) - {"from", "with", "that", "this", "their", "into", "about"}
+    title_hits = sum(1 for word in significant if word in head)
+    surname = re.split(r"[, ]", author.strip())[0].casefold() if author.strip() else ""
+    author_hit = bool(surname and surname in head)
+    year_hit = bool(year and year in head)
+    if significant and title_hits < max(2, len(significant) // 2):
+        return False, "title_mismatch"
+    if surname and not author_hit and not (year_hit and title_hits >= 2):
+        return False, "author_mismatch"
+    return True, ""
+
+
+def try_pdf(provider_name, url, record=None):
+    """Download a PDF location, extract text, validate identity, classify it."""
     try:
         result = safe_fetch.fetch(url, include_body=True, max_bytes=50_000_000)
         body = result.get("body") or b""
@@ -123,6 +143,10 @@ def try_pdf(provider_name, url):
         if not text:
             return {"provider": provider_name, "access_url": url,
                     "limitation": "pdf_text_empty"}
+        ok, reason = pdf_identity_ok(text, record)
+        if not ok:
+            return {"provider": provider_name, "access_url": url,
+                    "limitation": reason}
         return {"provider": provider_name, "access_url": url,
                 "classification": classify_extracted(text), "text": text}
     except Exception as exc:  # noqa: BLE001 - acquisition failure is a limitation
@@ -219,7 +243,7 @@ def resolve(record):
             if pdf_url in seen:
                 continue
             seen.add(pdf_url)
-            nested = try_pdf("repository_pdf", pdf_url)
+            nested = try_pdf("repository_pdf", pdf_url, record)
             if nested.get("classification") == "full_text":
                 return nested
     ia = providers.ia_search(title, ident["year"])
