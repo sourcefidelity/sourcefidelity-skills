@@ -6828,6 +6828,16 @@ class QuotationFormTests(unittest.TestCase):
         result = core_gate.check_patchwriting(occurrence, [source])
         self.assertNotEqual(result["state"], "pass")
 
+    def test_mixed_marker_records_referral(self):
+        occurrence = {"marker": "(Jones, 2021; see also Smith, 2020)",
+                      "statement": "The market changed (Jones, 2021; see also Smith, 2020)."}
+        self.assertEqual(core_gate.citation_use(occurrence), "referral")
+        self.assertEqual(core_gate.referral_entries(occurrence), ["Smith, 2020"])
+
+    def test_for_further_reading_is_referral(self):
+        occurrence = {"statement": "For further reading, see Brown (2022).", "marker": ""}
+        self.assertEqual(core_gate.citation_use(occurrence), "referral")
+
     def test_real_quotation_still_owns_wording(self):
         source = {"evidence": "The source says the market expanded rapidly across all regions."}
         occurrence = {"statement": 'The report says “the market expanded rapidly across all regions”.', "marker": "(X, 2020)"}

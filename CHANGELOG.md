@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **P1.2 referral citations (partial).** Reading gate recognizes `see also`,
+  `cf.` and further-reading citations, including mixed markers, and the worker
+  contract defines per-source `use` with a referral accuracy exemption. Candidate
+  extraction propagation remains. Suite: 740 tests.
+
 - **P1.1 quotation-form classification.** Reading gate now distinguishes quotation
   only, embedded quotation, title-only and no quotation. Quoted article/film
   titles no longer suppress patchwriting or trigger quotation checks; real
