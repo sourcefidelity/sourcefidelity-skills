@@ -6814,6 +6814,27 @@ class IngestOpenTests(unittest.TestCase):
             self.assertEqual(coverage["missing"], ["X1"])
 
 
+class QuotationFormTests(unittest.TestCase):
+    def test_quoted_article_title_is_not_a_quotation(self):
+        form = core_gate.classify_quotation_form(
+            'The article “Apes on TV: Medium specificity and considerations” is useful.',
+            titles=["Apes on TV: Medium specificity and considerations"])
+        self.assertEqual(form, "title")
+
+    def test_quoted_title_does_not_suppress_patchwriting(self):
+        source = {"evidence": "Marvel set up Marvel Studios and borrowed money using its characters as collateral."}
+        occurrence = {"statement": "Marvel established its own studio and used characters as collateral “Apes on TV: Medium specificity”.", "marker": "(Fung, 2019)",
+                      "reference_titles": ["Apes on TV: Medium specificity"]}
+        result = core_gate.check_patchwriting(occurrence, [source])
+        self.assertNotEqual(result["state"], "pass")
+
+    def test_real_quotation_still_owns_wording(self):
+        source = {"evidence": "The source says the market expanded rapidly across all regions."}
+        occurrence = {"statement": 'The report says “the market expanded rapidly across all regions”.', "marker": "(X, 2020)"}
+        result = core_gate.check_patchwriting(occurrence, [source])
+        self.assertEqual(result["state"], "pass")
+
+
 class ReadingGateTests(unittest.TestCase):
     def _occurrence(self, statement, marker, cited=("R1",), sources=None):
         return {"id": "C1", "paragraph_id": "P1", "marker": marker,

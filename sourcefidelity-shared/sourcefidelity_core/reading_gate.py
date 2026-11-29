@@ -165,12 +165,85 @@ def _finding(check, category, issue_type, evidence, source, locator="", **extra)
             "locator": locator or source.get("locator", ""), **extra}
 
 
+def _quote_normal(value):
+    return " ".join(re.findall(r"[^\W_]+", value.casefold()))
+
+
+def _double_quote_spans(text):
+    spans, start = [], None
+    for index, char in enumerate(text):
+        if char == "\u201c" or (char == '"' and start is None):
+            if start is not None:
+                return []
+            start = index
+        elif char == "\u201d" or (char == '"' and start is not None):
+            if start is None:
+                return []
+            spans.append((start, index + 1))
+            start = None
+    return spans if start is None else []
+
+
+def quoted_spans(text):
+    """Double-quoted spans, marks included; malformed marks yield no spans."""
+    return _double_quote_spans(str(text or ""))
+
+
+def quoted_words(text, marker_spans=(), titles=()):
+    """Quoted spans that quote someone, excluding titles and citation markers."""
+    text = str(text or "")
+    known = {_quote_normal(title) for title in titles if len(_quote_normal(title).split()) >= 2}
+    return [(a, b) for a, b in quoted_spans(text)
+            if _quote_normal(text[a + 1:b - 1]) not in known
+            and not any(start <= a and b <= end for start, end in marker_spans)]
+
+
+def classify_quotation_form(text, marker_spans=(), titles=()):
+    """quotation_only, embedded, title or none (conservative)."""
+    text = str(text or "")
+    spans = quoted_spans(text)
+    if not spans:
+        return "none"
+    known = {_quote_normal(title) for title in titles if len(_quote_normal(title).split()) >= 2}
+    quoted = [(a, b) for a, b in spans if _quote_normal(text[a + 1:b - 1]) not in known]
+    if not quoted:
+        return "title"
+    keep = list(text)
+    for start, end in [*quoted, *marker_spans]:
+        for index in range(max(0, start), min(len(keep), end)):
+            keep[index] = " "
+    outside = "".join(keep)
+    outside = re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", outside)
+    if re.search(r"[()\[\]]", outside):
+        return "embedded"
+    words = re.findall(r"[^\W\d_]+", outside.casefold())
+    frame = {"according", "to", "as", "in", "the", "a", "an", "of", "by", "and",
+             "or", "that", "who", "also", "she", "he", "they", "it", "this",
+             "these", "her", "his", "their", "its", "words", "et", "al",
+             "author", "authors", "states", "stated", "argues", "argued",
+             "writes", "wrote", "notes", "noted", "describes", "described",
+             "calls", "called", "defines", "defined", "puts", "says", "said",
+             "claims", "claimed", "observes", "observed", "explains", "explained",
+             "asserts", "asserted", "contends", "contended", "remarks", "remarked",
+             "termed", "labelled", "labeled", "emphasizes", "emphasized",
+             "suggests", "suggested", "highlights", "highlighted"}
+    content = [word for word in words if word not in frame]
+    return "quotation_only" if not content else "embedded"
+
+
 def check_patchwriting(occurrence, sources):
     """B when a paraphrase keeps distinctive words and clause order without quotation marks."""
     statement = strip_marker(occurrence.get("statement", ""), occurrence.get("marker", ""))
     if not statement:
         return _result("patchwriting", "declined", "empty statement")
-    if QUOTED.search(occurrence.get("statement", "")):
+    marker_spans = []
+    marker = occurrence.get("marker", "")
+    if marker:
+        start = occurrence.get("statement", "").find(marker)
+        if start >= 0:
+            marker_spans = [(start, start + len(marker))]
+    titles = occurrence.get("reference_titles") or []
+    if quoted_words(occurrence.get("statement", ""), marker_spans=marker_spans, titles=titles):
         return _result("patchwriting", "pass", "quotation owns the wording")
     if _scripts_differ(statement, sources):
         return _result("patchwriting", "inconclusive",
@@ -316,7 +389,12 @@ def check_reported_viewpoint(occurrence, sources):
 def check_quoted_terms(occurrence, sources):
     """B when a direct quotation changes the source's wording."""
     statement = normalize(occurrence.get("statement", ""))
-    quotes = [normalize(match) for match in QUOTED.findall(statement)]
+    marker = occurrence.get("marker", "")
+    marker_start = statement.find(normalize(marker)) if marker else -1
+    marker_spans = [(marker_start, marker_start + len(normalize(marker)))] if marker_start >= 0 else []
+    quote_spans = quoted_words(statement, marker_spans=marker_spans,
+                               titles=occurrence.get("reference_titles") or [])
+    quotes = [normalize(statement[a + 1:b - 1]) for a, b in quote_spans]
     if not quotes:
         return _result("quoted_term", "pass", "no direct quotation")
     if not sources:
@@ -462,7 +540,11 @@ def check_citation_form(occurrence, references, sources=None):
             "check": "citation_form", "state": "finding", "category": CATEGORY_A,
             "issue_type": "misplaced or missing comma in an in-text citation",
             "evidence": no_comma.group(0), "r_id": "", "source_key": "", "locator": ""})
-    quotes = QUOTED.findall(statement)
+    marker_start = statement.find(marker) if marker else -1
+    marker_spans = [(marker_start, marker_start + len(marker))] if marker_start >= 0 else []
+    quote_spans = quoted_words(statement, marker_spans=marker_spans,
+                               titles=[ref.get("verbatim", "") for ref in refs])
+    quotes = [statement[a + 1:b - 1] for a, b in quote_spans]
     if (quotes and not re.search(r"(?i)(?:pp?\.|¶|para(?:graph)?)\s*\d", marker)
             and any(_quote_verifiable(quote, sources) for quote in quotes)):
         findings.append({

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **P1.1 quotation-form classification.** Reading gate now distinguishes quotation
+  only, embedded quotation, title-only and no quotation. Quoted article/film
+  titles no longer suppress patchwriting or trigger quotation checks; real
+  quotations still compare. Suite: 738 tests.
+
 - **R117 report/summary parity.** `validate_batch` now compares the batch report
   Total row against the current summaries for occurrences, verdict counts, A and
   B. The reappraised 117-paper report validates with A 657 / B 1,210.
