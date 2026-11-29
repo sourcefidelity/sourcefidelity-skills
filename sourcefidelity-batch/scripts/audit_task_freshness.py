@@ -23,6 +23,35 @@ def stale_task(root, task):
     return stale
 
 
+def stale_sources(task):
+    changed = set()
+    for rid, source in (task.get("sources") or {}).items():
+        expected = source.get("extraction_sha256")
+        extraction = source.get("extraction") or ""
+        if expected and extraction and sha(extraction) != expected:
+            changed.add((rid, source.get("source_key", "")))
+    return changed
+
+
+def recovery_scope(root, paper, keys):
+    """Occurrences citing changed keys that are still Not Judged."""
+    findings_path = os.path.join(root, paper, "findings.json")
+    try:
+        findings = json.load(open(findings_path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    refs = {ref.get("id"): ref.get("source_key", "")
+            for ref in findings.get("references", []) or []}
+    scope = []
+    for occurrence in findings.get("occurrences", []) or []:
+        if occurrence.get("judgment") != "Not Judged":
+            continue
+        cited = {refs.get(rid, "") for rid in occurrence.get("cited_r_ids", []) or []}
+        if cited & set(keys):
+            scope.append(occurrence.get("id"))
+    return scope
+
+
 def scan(root):
     stale = []
     work = os.path.join(root, "_work")
@@ -42,6 +71,7 @@ def scan(root):
             extraction = source.get("extraction") or ""
             if expected and extraction and sha(extraction) != expected:
                 stale.append({"paper": name, "source": rid,
+                              "source_key": source.get("source_key", ""),
                               "reason": "extraction changed since task build"})
     return stale
 
@@ -50,9 +80,23 @@ def main():
     ap.add_argument("--batch", required=True)
     ap.add_argument("--stale", action="store_true")
     ap.add_argument("--fail", action="store_true")
+    ap.add_argument("--plan", action="store_true",
+                    help="write _work/recovery-plan.json with recoverable C IDs")
     args = ap.parse_args()
-    stale = scan(os.path.abspath(args.batch))
-    print(json.dumps({"stale": len(stale), "items": stale}, indent=1))
+    root = os.path.abspath(args.batch)
+    stale = scan(root)
+    for item in stale:
+        if item.get("source_key"):
+            item["scope"] = recovery_scope(root, item["paper"], {item["source_key"]})
+    plan = {"schema": "retrieval-recovery-plan-v1", "stale": stale,
+            "recoverable": sum(len(item.get("scope") or []) for item in stale)}
+    if args.plan:
+        path = os.path.join(root, "_work", "recovery-plan.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(plan, open(path, "w", encoding="utf-8"), indent=1)
+        print(json.dumps(plan, indent=1))
+    else:
+        print(json.dumps({"stale": len(stale), "items": stale}, indent=1))
     return 1 if args.fail and stale else 0
 
 if __name__ == "__main__":

@@ -5595,6 +5595,18 @@ class BindingConflictTests(unittest.TestCase):
 
 
 class TaskFreshnessTests(unittest.TestCase):
+    def test_changed_source_scopes_only_not_judged_occurrences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); paper = root / "P1"; paper.mkdir()
+            (paper / "findings.json").write_text(json.dumps({
+                "references": [{"id": "R1", "source_key": "k1"}],
+                "occurrences": [
+                    {"id": "C1", "judgment": "Not Judged", "cited_r_ids": ["R1"]},
+                    {"id": "C2", "judgment": "Supports", "cited_r_ids": ["R1"]},
+                    {"id": "C3", "judgment": "Not Judged", "cited_r_ids": []}]}),
+                encoding="utf-8")
+            self.assertEqual(atf.recovery_scope(str(root), "P1", {"k1"}), ["C1"])
+
     def test_stale_task_reports_the_changed_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); ext = root / "text.txt"; ext.write_text("a", encoding="utf-8")

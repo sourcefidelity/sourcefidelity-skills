@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Retrieval P2 auto-scoped recovery.** Freshness audit `--plan` writes
+  `_work/recovery-plan.json` with changed sources and the Not Judged C IDs they
+  affect. Suite: 745 tests.
+
 - **Retrieval P2 freshness gate.** Render now refuses a stale task with
   `--require-fresh-task`; the freshness audit reports the changed source.
   Suite: 744 tests.
