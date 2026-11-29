@@ -54,6 +54,24 @@ def choose(candidates):
     return sorted(candidates, key=rank)[0][0]
 
 
+def chapter_signature(record):
+    ident = record.get("identity") or {}
+    kind = str(record.get("work_kind") or "")
+    if not kind.startswith("chapter"):
+        return None
+    return (ident.get("title", ""), ident.get("author", ""),
+            tuple(record.get("chapter_pages") or record.get("page_range") or []))
+
+
+def binding_conflicts(candidates):
+    """Different chapters of one volume must not share one extraction."""
+    signatures = {sig for _key, rec in candidates
+                  if (sig := chapter_signature(rec))}
+    if len(signatures) > 1:
+        return sorted(signatures)
+    return []
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--batch", required=True)
@@ -82,17 +100,36 @@ def main(argv=None):
             continue
         groups.setdefault(real, []).append((key, record))
 
-    items = []
+    items, conflicts = [], []
     for real, candidates in sorted(groups.items()):
+        conflicted = binding_conflicts(candidates)
+        if conflicted:
+            conflicts.append({"file": real,
+                              "records": [k for k, _ in candidates],
+                              "chapters": [list(sig) for sig in conflicted]})
+            continue
         key = choose(candidates)
         items.append((key, real, [k for k, _ in candidates]))
     if args.limit:
         items = items[: args.limit]
+    if conflicts:
+        report = os.path.join(root, "_work", "binding-conflicts.md")
+        os.makedirs(os.path.dirname(report), exist_ok=True)
+        lines = ["# Binding conflicts", "",
+                 "These supplied files contain several cited chapters; none was",
+                 "extracted as a shared file. Use prepare_collection_chapters.py",
+                 "with the chapter page range instead.", ""]
+        for conflict in conflicts:
+            lines.append(f"- `{conflict['file']}`")
+            lines.append(f"  - records: {', '.join(conflict['records'])}")
+            for title, author, pages in conflict["chapters"]:
+                lines.append(f"  - {author} — {title} ({pages[0]}-{pages[-1] if pages else '?'})")
+        open(report, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
     stats = {"files": len(groups), "to_prepare": len(items),
              "prepared": 0, "failed": 0, "dry_run": args.dry_run,
              "ocr_limit": ocr_limit, "bounded_extractions": 0,
-             "empty_pages_total": 0}
+             "empty_pages_total": 0, "binding_conflicts": len(conflicts)}
     if args.dry_run:
         stats["plan"] = [{"key": key, "file": os.path.basename(path),
                           "records": records}
