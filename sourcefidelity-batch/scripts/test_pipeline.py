@@ -5595,6 +5595,14 @@ class BindingConflictTests(unittest.TestCase):
 
 
 class TaskFreshnessTests(unittest.TestCase):
+    def test_stale_task_reports_the_changed_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); ext = root / "text.txt"; ext.write_text("a", encoding="utf-8")
+            task = {"sources": {"R1": {"extraction": str(ext),
+                                      "extraction_sha256": atf.sha(str(ext))}}}
+            ext.write_text("b", encoding="utf-8")
+            self.assertTrue(atf.stale_task(str(root), task))
+
     def test_changed_extraction_makes_task_stale(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp); work = root / "_work" / "P1"; work.mkdir(parents=True)

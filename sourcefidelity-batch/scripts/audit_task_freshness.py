@@ -10,6 +10,19 @@ def sha(path):
     except OSError:
         return ""
 
+def stale_task(root, task):
+    stale = []
+    current = sha(os.path.join(root, "source_registry.json"))
+    if task.get("registry_sha256") and task["registry_sha256"] != current:
+        stale.append("registry changed since task build")
+    for rid, source in (task.get("sources") or {}).items():
+        expected = source.get("extraction_sha256")
+        extraction = source.get("extraction") or ""
+        if expected and extraction and sha(extraction) != expected:
+            stale.append(f"{rid}: extraction changed since task build")
+    return stale
+
+
 def scan(root):
     stale = []
     work = os.path.join(root, "_work")
