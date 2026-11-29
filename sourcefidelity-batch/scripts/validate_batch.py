@@ -96,10 +96,13 @@ def check_summary(path):
                     isinstance(total, bool) or not isinstance(total, int) or total < 0):
                 errs.append("hyperlinks.hl_total: must be a non-negative integer")
             elif total is not None and counts:
-                expected = counts.get("absent", 0) + counts.get("non_permanent", 0)
+                # "absent" is not an APA requirement: a print work with no DOI
+                # needs neither DOI nor URL. Only states that are link defects
+                # in themselves force the HL total upward.
+                expected = counts.get("non_permanent", 0) + counts.get("wrong_work", 0)
                 if total < expected:
                     errs.append(f"hyperlinks.hl_total {total} is below "
-                                f"absent+non_permanent {expected}")
+                                f"non_permanent+wrong_work {expected}")
     if d.get("schema_version") not in ("2", "3", "4", "5"):
         warns.append(f"schema_version {d.get('schema_version')!r} is not known")
     wc = d.get("word_counts") or {}

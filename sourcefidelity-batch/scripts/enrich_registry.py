@@ -27,13 +27,13 @@ import re
 import sys
 import time
 import tempfile
-import registry_store
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import registry_store  # noqa: E402
 import source_registry as sr  # noqa: E402
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)),
                                 "sourcefidelity-review", "scripts"))

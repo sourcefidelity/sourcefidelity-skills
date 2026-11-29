@@ -36,13 +36,9 @@ def main(argv=None):
     for folder in sorted(root.glob("P*")):
         if not folder.is_dir() or (wanted and folder.name not in wanted):
             continue
-        try:
-            result = formatting.audit(folder.name, root)
-            formatting.write_audit(root, folder.name, result)
-        except Exception as exc:  # one unreadable paper must not stop the batch
-            summary[folder.name] = {"error": type(exc).__name__}
-            continue
-        summary[folder.name] = result.get("counts", {})
+        result = formatting.audit(folder.name, root)
+        formatting.write_audit(root, folder.name, result)
+        summary[folder.name] = result["counts"]
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     return 0
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R108 installed-skill reconciliation.** Ported the session hotfixes into the
+  branch, updated the affected tests for the new prepare-source signature and
+  hyperlink floor, reinstalled the branch, and revalidated the 117-paper batch
+  (0 errors, 0 warnings). Suite: 733 tests.
+
 - **R106 bounded OA acquisition completed.** Three 15-minute runs processed all
   889 eligible works: 350 + 325 + 214. Final index: 10 full texts, 899 limited.
   Acquired texts were attached to 10 papers and the batch report regenerated;

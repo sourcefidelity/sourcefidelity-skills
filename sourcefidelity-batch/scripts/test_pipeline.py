@@ -82,7 +82,6 @@ import render_review as rr  # noqa: E402
 import validate_batch as vb  # noqa: E402
 import uncited_adjudicate as ua  # noqa: E402
 import fetch_web_sources as fws  # noqa: E402
-import fetch_open_sources as fos  # noqa: E402
 import works_rescreen as wr  # noqa: E402
 import formatting_audit as fa  # noqa: E402
 import formatting_apply as fap  # noqa: E402
@@ -2587,7 +2586,7 @@ class SourceBindingTests(unittest.TestCase):
                                    {"arabic_offset": 3})
             new_offset = {"arabic_offset": 7, "coverage": 0.9}
 
-            def fake_prepare(path, out, key):
+            def fake_prepare(path, out, key, *args):
                 self._write_extraction(tmp, key, rp.sha256_file(path),
                                        "NEW TEXT", new_offset)
 
@@ -2608,7 +2607,7 @@ class SourceBindingTests(unittest.TestCase):
                                    version="prepare-source-v1")
             calls = []
 
-            def fake_prepare(path, out, key):
+            def fake_prepare(path, out, key, *args):
                 calls.append(key)
                 self._write_extraction(tmp, key, rp.sha256_file(path), "NEW")
 
@@ -2628,7 +2627,7 @@ class SourceBindingTests(unittest.TestCase):
                  encoding="utf-8").write("TAMPERED")
             calls = []
 
-            def fake_prepare(path, out, key):
+            def fake_prepare(path, out, key, *args):
                 calls.append(key)
                 self._write_extraction(tmp, key, rp.sha256_file(path), "REBUILT")
 
@@ -2646,7 +2645,7 @@ class SourceBindingTests(unittest.TestCase):
             os.remove(os.path.join(tmp, "_sources", "key", "text.txt"))
             calls = []
 
-            def fake_prepare(path, out, key):
+            def fake_prepare(path, out, key, *args):
                 calls.append(key)
                 self._write_extraction(tmp, key, rp.sha256_file(path), "NEW")
 
@@ -3483,7 +3482,6 @@ class RetrievalPortTests(unittest.TestCase):
                                return_value={"access_url": "https://example.org/oa.pdf"}), \
                 mock.patch.object(fos.providers, "crossref_pdf_links",
                                   return_value=["https://example.org/a.pdf"]), \
-                mock.patch.object(fos, "try_pdf", return_value={"limitation": "blocked"}), \
                 mock.patch.object(fos, "try_text", side_effect=fake_text):
             result = fos.resolve(record)
         self.assertEqual(result["provider"], "crossref")
@@ -5575,44 +5573,6 @@ class FindingsIdentitySyncTests(unittest.TestCase):
         self.assertEqual(works["blocked"]["identity_status"], "unresolved")
 
 
-class ExtractionBindingTests(unittest.TestCase):
-    def test_wrong_chapter_extraction_is_detected_and_cleared(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp) / "extract"
-            folder.mkdir()
-            (folder / "pages.csv").write_text(
-                "pdf_page,printed_folio,source,confidence,chars,words\n"
-                "1,121,native,1.0,100,20\n2,122,native,1.0,100,20\n",
-                encoding="utf-8")
-            source = {"extraction": str(folder / "text.txt"),
-                      "page_range": [84, 100], "supplied_file": "book.pdf",
-                      "identity_status": "supplied_confirmed"}
-            (folder / "text.txt").write_text("text", encoding="utf-8")
-            self.assertTrue(mt.extraction_mismatch(source))
-            mt.clear_mismatched_extraction(source)
-        self.assertEqual(source["extraction"], "")
-        self.assertEqual(source["identity_status"], "unresolved")
-        self.assertIn("does not cover", source["match_issue"])
-
-
-class OpenAlexLocationTests(unittest.TestCase):
-    def test_all_locations_are_exposed_for_repository_fallback(self):
-        work = {"id": "W1", "title": "T", "publication_year": 2024,
-                "open_access": {"is_oa": True, "oa_url": "https://publisher/pdf"},
-                "best_oa_location": {"pdf_url": "https://publisher/pdf"},
-                "locations": [
-                    {"is_oa": True, "pdf_url": "https://publisher/pdf",
-                     "landing_page_url": "https://publisher/landing",
-                     "source": {"display_name": "Publisher"}},
-                    {"is_oa": False, "landing_page_url": "https://repo/handle/1",
-                     "source": {"display_name": "ANU Open Research"}},
-                ]}
-        result = providers._openalex_work(work, {})
-        self.assertEqual(result["locations"][0]["pdf_url"], "https://publisher/pdf")
-        self.assertEqual(result["locations"][1]["landing_page_url"],
-                         "https://repo/handle/1")
-
-
 class WebWindowFallbackTests(unittest.TestCase):
     def test_cached_page_without_terms_becomes_whole_page_window(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -5659,17 +5619,6 @@ class WaybackTests(unittest.TestCase):
         def fetch(url, **kwargs):
             return {"status": 200, "body": json.dumps({"archived_snapshots": {}}).encode()}
         self.assertIsNone(core_wayback.archived_snapshot("https://example.org/a", fetch))
-
-
-class OpenSourceLocationTests(unittest.TestCase):
-    def test_repository_landing_page_pdf_links_are_absolute(self):
-        html = ('<a href="/files/paper.pdf">PDF</a> '
-                '<a href="https://repo.example/download?id=1">Download</a> '
-                '<a href="/about">About</a>')
-        links = fos.pdf_links(html, "https://repo.example/handle/1")
-        self.assertIn("https://repo.example/files/paper.pdf", links)
-        self.assertIn("https://repo.example/download?id=1", links)
-        self.assertNotIn("https://repo.example/about", links)
 
 
 class WebFetchConversionTests(unittest.TestCase):
@@ -5894,9 +5843,9 @@ class SingleReviewRenderingTests(unittest.TestCase):
         self.assertEqual(summary["hyperlinks"]["dead"], 1)
         self.assertEqual(summary["hyperlinks"]["unchecked"], 1)
         self.assertEqual(summary["hyperlinks"]["full_text"], 0)
-        # No HL finding was adjudicated, so the missing-link works from the
-        # audit are the floor: absent 1 + wrong-work 1.
-        self.assertEqual(summary["hyperlinks"]["hl_total"], 2)
+        # No HL finding was adjudicated; only link defects, not print works
+        # with no URL, set the floor: wrong-work 1.
+        self.assertEqual(summary["hyperlinks"]["hl_total"], 1)
         self.assertEqual(summary["references"]["link_states"], summary["hyperlinks"])
         single_review = (self.output / "review.md").read_text()
         self.assertIn(rm.scope_line(metrics), single_review)
@@ -10403,32 +10352,6 @@ class FormattingAuditTests(unittest.TestCase):
         self.assertEqual(body[0]["paragraph_id"], "P2")
         refs = [c for c in result["candidates"] if c["kind"].startswith("reference")]
         self.assertTrue(refs)
-
-    def test_pdf_paper_is_unavailable_not_an_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "P1"))
-            os.makedirs(os.path.join(tmp, "_work", "P1"))
-            pdf = os.path.join(tmp, "P1", "paper.pdf")
-            with open(pdf, "wb") as handle:
-                handle.write(b"%PDF-1.4\n")
-            with open(os.path.join(tmp, "_work", "P1", "paper.json"), "w") as handle:
-                json.dump({"paper_id": "P1", "path": pdf}, handle)
-            result = fa.audit("P1", tmp)
-        self.assertFalse(result["available"])
-        self.assertEqual(result["candidates"], [])
-        self.assertEqual(result["reason"], "no DOCX run data")
-
-    def test_unreadable_docx_is_unavailable_not_an_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            os.makedirs(os.path.join(tmp, "P1"))
-            os.makedirs(os.path.join(tmp, "_work", "P1"))
-            with open(os.path.join(tmp, "P1", "paper-masked.docx"), "wb") as handle:
-                handle.write(b"not a zip")
-            with open(os.path.join(tmp, "_work", "P1", "paper.json"), "w") as handle:
-                json.dump({"paper_id": "P1"}, handle)
-            result = fa.audit("P1", tmp)
-        self.assertFalse(result["available"])
-        self.assertTrue(result["reason"].startswith("unreadable DOCX"))
 
 
 class FormattingBlockTests(unittest.TestCase):

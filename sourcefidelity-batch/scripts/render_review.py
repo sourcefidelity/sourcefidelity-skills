@@ -290,6 +290,18 @@ def as_records(items, kind):
 
 
 
+def _flat_text(item):
+    """One review line from a findings item, which a worker may write as a dict."""
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        for key in ("text", "statement", "note", "reason", "summary"):
+            if item.get(key):
+                return str(item[key])
+        return json.dumps(item, ensure_ascii=False, sort_keys=True)
+    return str(item)
+
+
 def hyperlink_scope_lines(summary):
     """Scope lines from classified link states, when the findings carry them.
 
@@ -349,9 +361,10 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
     elif wc.get("counts_available") == "unknown":
         lines.append("Counts come from the pypdf fallback and may be partial.")
     lines.append(finding_counts.occurrence_line(occ_counts))
+    active_works = len([w for w in findings.get("works", [])
+                        if w.get("mention_type", "analyzed") != "passing"])
     lines.append(f"References: {len(findings.get('references', []))} entries. "
-                 f"Works discussed: {len([w for w in findings.get('works', [])
-                                               if w.get('mention_type', 'analyzed') != 'passing'])}.")
+                 f"Works discussed: {active_works}.")
     lines.append(f"Uncited substantive passages: {len(findings.get('uncited', []))}.")
     if findings.get("abstract_attention"):
         lines.append(f"Abstract-only topical attention: {len(findings['abstract_attention'])}.")
@@ -409,7 +422,8 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
                 line += f" Gloss (reviewer): {src['gloss']}"
             lines.append(line)
         if occ.get("no_evidence"):
-            lines.append("**No supporting evidence found for:** " + "; ".join(occ["no_evidence"]) + ".")
+            lines.append("**No supporting evidence found for:** "
+                         + "; ".join(_flat_text(item) for item in occ["no_evidence"]) + ".")
         for label in ("academic_practice", "apa"):
             for note in occ.get(label, []) or []:
                 lines.append(f"**{label.replace('_', ' ').title()}:** {note}")
@@ -468,12 +482,21 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
                          f"State: `{item.get('state', '')}`; confidence: "
                          f"`{item.get('confidence', '')}`. {item.get('evidence', '')}")
         lines.append("")
-    analyzed_works = [work for work in findings.get("works", [])
+    def _work_row(item):
+        """A works entry, tolerating a bare string a worker may have written."""
+        if isinstance(item, dict):
+            return item
+        return {"id": "", "work": str(item), "mention_type": "analyzed"}
+
+    work_rows = [_work_row(item) for item in findings.get("works", [])]
+    analyzed_works = [work for work in work_rows
                       if work.get("mention_type", "analyzed") != "passing"]
     passing_works = findings.get("passing_mentions")
     if passing_works is None:
-        passing_works = [work for work in findings.get("works", [])
+        passing_works = [work for work in work_rows
                          if work.get("mention_type") == "passing"]
+    else:
+        passing_works = [_work_row(item) for item in passing_works]
     if analyzed_works:
         lines.append("### Works discussed without a reference entry")
         lines.append("")
@@ -782,8 +805,12 @@ def main():
         # The link audit is the floor: a work shown missing, non-permanent or
         # wrong cannot have an HL total below that count, even when the worker
         # recorded no (or fewer) HL findings.
+        # "absent" is not an APA link requirement: a print work with no DOI
+        # needs neither DOI nor URL, and a database article needs no URL. The
+        # floor therefore covers only states that are link defects in
+        # themselves, and the worker's HL judgment governs missing links.
         floor = sum(int(observations.get(key, 0) or 0) for key in
-                    ("absent", "non_permanent", "wrong_work"))
+                    ("non_permanent", "wrong_work"))
         summary["hyperlinks"] = {**observations, "hl_total": max(derived, floor)}
     inventory = load(args.inventory, {}) if args.inventory else None
     task = load(os.path.join(work, "task.json"), {})
