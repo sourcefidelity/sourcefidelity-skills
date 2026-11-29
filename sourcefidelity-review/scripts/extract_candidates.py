@@ -450,6 +450,9 @@ def build(path, paper_id):
                 else:
                     confidence = "low"
                     flags.append("no_matching_reference")
+            referral_match = re.search(
+                r"(?i)\b(?:see\s+also|cf\.?|for\s+further\s+reading|further\s+reading)\b",
+                marker + " " + sentence_for(text, marker, start))
             citations.append({
                 "id": f"X{len(citations) + 1}",
                 "paragraph_id": p["id"],
@@ -463,6 +466,7 @@ def build(path, paper_id):
                 "locator_members": locator_members(inside),
                 "sentence": sentence_for(text, marker, start),
                 "parts": parts or [],
+                "use": "referral" if referral_match else "unclassified",
                 "flags": flags,
                 **({"reference_match": match_id} if match_id else {}),
             })

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **P1.2 candidate propagation.** Citation candidates now carry
+  `use: referral` for see-also, cf. and further-reading markers. Suite: 740 tests.
+
 - **P1.2 referral citations (partial).** Reading gate recognizes `see also`,
   `cf.` and further-reading citations, including mixed markers, and the worker
   contract defines per-source `use` with a referral accuracy exemption. Candidate
