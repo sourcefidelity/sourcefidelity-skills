@@ -21,6 +21,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -258,6 +259,14 @@ def find_pos(text, pattern, marks, pages, page_range=None, body_only=False):
             search_at = match.end()
             continue
         return match.start()
+
+
+def file_sha256(path):
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    except OSError:
+        return ""
 
 
 def web_windows(root, url_entries, phrases, width, limit=2, citation=None):
@@ -837,6 +846,7 @@ def main():
                              or rec.get("nonexistence") or {}),
             "search_status": rec.get("search_status", "not_searched"),
             "extraction": obj.get("extraction") or rec.get("extraction", ""),
+            "extraction_sha256": file_sha256(obj.get("extraction") or rec.get("extraction", "")),
             "page_map": obj.get("page_map", rec.get("page_map", {})),
             "extraction_version": obj.get("extraction_version",
                                           rec.get("extraction_version", "")),
@@ -921,6 +931,8 @@ def main():
         "lookup_command": (
             f"python3 -I {os.path.join(HERE, 'lookup.py')} --text <text.txt> "
             f"--pages <pages.csv> --query \"phrase\" --window 240"),
+        "registry_sha256": file_sha256(os.path.join(root, "source_registry.json")),
+        "task_created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "constraints": {
             "no_ocr": True,
             "no_pdf_open": True,
