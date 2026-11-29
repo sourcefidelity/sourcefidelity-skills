@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **P1.3 candidate kinds.** Formatting audit now emits duplicate-reference,
+  alphabetisation, citation-ampersand, et-al, initials and punctuation
+  candidates. Suite: 740 tests.
+
 - **P1.2 closed.** Referral citations are detected, propagated into citation
   candidates as `use: referral`, and defined in the worker contract with the
   accuracy exemption.
