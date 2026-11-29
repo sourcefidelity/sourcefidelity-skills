@@ -31,7 +31,10 @@ RENDER = os.path.join(HERE, "render_review.py")
 WORD_FLOOR = 12
 ACCEPTED_HEADINGS = {"references", "reference list", "works cited", "bibliography"}
 CANDIDATE_KINDS = ("body-title-roman", "reference-missing-italic-element",
-                   "reference-hanging-indent-absent", "reference-heading-wording")
+                   "reference-hanging-indent-absent", "reference-heading-wording",
+                   "reference-duplicate", "reference-alphabetisation",
+                   "citation-ampersand-form", "citation-et-al-form",
+                   "citation-initials", "citation-punctuation")
 
 
 def norm(value):
@@ -141,6 +144,43 @@ def audit(paper_id, root):
         if "hanging" not in indent:
             add("reference-hanging-indent-absent", para, text[:80], "hanging indent",
                 json.dumps(indent or {}), "reference entry has no hanging indent")
+
+    seen_refs = {}
+    ref_texts = []
+    for para in refs:
+        text = norm(para.get("text"))
+        if not text:
+            continue
+        key = re.sub(r"\W+", "", text.casefold())
+        if key in seen_refs:
+            add("reference-duplicate", para, text[:100], seen_refs[key], text[:100],
+                "duplicate reference entry")
+        else:
+            seen_refs[key] = text[:100]
+            ref_texts.append((text, para))
+    for index in range(1, len(ref_texts)):
+        if ref_texts[index][0].casefold() < ref_texts[index - 1][0].casefold():
+            add("reference-alphabetisation", ref_texts[index][1],
+                ref_texts[index][0][:100], "alphabetical order",
+                ref_texts[index - 1][0][:100], "reference list is not alphabetised")
+    cite_path = work / "candidates.json"
+    if cite_path.exists():
+        citations = (json.loads(cite_path.read_text(encoding="utf-8")) or {}).get("citations") or []
+        for citation in citations:
+            marker = norm(citation.get("marker", ""))
+            if re.search(r"\([^)]*\b(?:and|&)\b[^)]*\d{4}", marker):
+                if " and " in marker:
+                    add("citation-ampersand-form", {"id": citation.get("paragraph_id", "")},
+                        marker, "&", "and", "parenthetical citation uses 'and'")
+            if re.search(r"\bet\.?\s+al\b", marker, re.I) and not re.search(r"\bet\. al\.", marker):
+                add("citation-et-al-form", {"id": citation.get("paragraph_id", "")},
+                    marker, "et al.", marker, "et al. form incomplete")
+            if re.search(r"\([A-Z]\.\s*[A-Z]?[a-z]+", marker):
+                add("citation-initials", {"id": citation.get("paragraph_id", "")},
+                    marker, "surname only", marker, "initial inside in-text citation")
+            if re.search(r"\s+[.,;:]\s*\)", marker):
+                add("citation-punctuation", {"id": citation.get("paragraph_id", "")},
+                    marker, "clean punctuation", marker, "stray punctuation before closing parenthesis")
 
     heading = paper.get("reference_heading", "")
     if heading and norm(heading).casefold().rstrip(":") not in ACCEPTED_HEADINGS:
