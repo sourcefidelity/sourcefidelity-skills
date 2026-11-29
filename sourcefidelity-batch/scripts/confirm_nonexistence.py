@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
-import registry_store
 import os
 import pathlib
 import re
@@ -34,6 +33,7 @@ for path in (HERE, REVIEW):
     if path not in sys.path:
         sys.path.insert(0, path)
 
+import registry_store  # noqa: E402
 import hyperlink_audit as ha  # noqa: E402
 import resolve_dois as rd  # noqa: E402
 from retrieval import providers  # noqa: E402

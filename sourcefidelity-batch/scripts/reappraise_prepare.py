@@ -151,15 +151,19 @@ def window_hits(text_cache, citation, identity, container, page_range,
     return hits
 
 
-def run_prepare_source(path, out, key):
+def run_prepare_source(path, out, key, max_ocr_pages=0):
     """Extract one supplied copy; prepare_source reuses a matching hash."""
-    subprocess.run([sys.executable, "-I",
-                    os.path.join(REVIEW_SCRIPTS, "prepare_source.py"),
-                    "--pdf", path, "--out", out, "--key", key],
-                   capture_output=True)
+    command = [sys.executable, "-I",
+               os.path.join(REVIEW_SCRIPTS, "prepare_source.py"),
+               "--pdf", path, "--out", out, "--key", key]
+    if max_ocr_pages:
+        # An image-only supplied PDF needs page OCR; the default stays off so a
+        # fast reappraisal never spends minutes on a scan it does not need.
+        command += ["--max-ocr-pages", str(int(max_ocr_pages))]
+    subprocess.run(command, capture_output=True)
 
 
-def prepare_extraction(root, key, path):
+def prepare_extraction(root, key, path, max_ocr_pages=0):
     """Bind the extraction to this exact supplied copy.
 
     Reuses the stored extraction only when its recorded SHA-256 matches the
@@ -169,15 +173,15 @@ def prepare_extraction(root, key, path):
     digest = sha256_file(path)
     out = os.path.join(root, "_sources", key)
     meta = load(os.path.join(out, "meta.json"), {})
-    options = {"dpi": prepare_source_module.DEFAULT_DPI, "max_ocr_pages": 0,
-               "seed_json": False}
+    options = {"dpi": prepare_source_module.DEFAULT_DPI,
+               "max_ocr_pages": int(max_ocr_pages), "seed_json": False}
     text = os.path.join(out, "text.txt")
     current = (meta.get("sha256") == digest
                and meta.get("extractor_version") == prepare_source_module.EXTRACTOR_VERSION
                and meta.get("extraction_options") == options
                and os.path.exists(text))
     if not current:
-        run_prepare_source(path, out, key)
+        run_prepare_source(path, out, key, max_ocr_pages)
         meta = load(os.path.join(out, "meta.json"), {})
         if not meta:
             return {"extraction": "", "page_map": {}, "sha256": digest,
@@ -190,7 +194,7 @@ def prepare_extraction(root, key, path):
         return {"extraction": "", "page_map": {}, "sha256": digest,
                 "limitation": "extraction_failed"}
     if meta.get("text_sha256") and sha256_file(text) != meta["text_sha256"]:
-        run_prepare_source(path, out, key)
+        run_prepare_source(path, out, key, max_ocr_pages)
         meta = load(os.path.join(out, "meta.json"), {})
         if not meta or not os.path.exists(text):
             return {"extraction": "", "page_map": {}, "sha256": digest,
@@ -237,8 +241,11 @@ def main():
                     help="include only scoped entries whose prior judgment is Not Judged")
     ap.add_argument("--map", action="append", default=[])
     ap.add_argument("--out-dir", default="")
+    ap.add_argument("--max-ocr-pages", type=int, default=0,
+                    help="OCR cap for image-only supplied PDFs (default: no OCR)")
     args = ap.parse_args()
 
+    max_ocr_pages = max(0, int(args.max_ocr_pages or 0))
     root = os.path.abspath(args.batch)
     run = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     out_dir = args.out_dir or os.path.join(root, "_reappraise", run)
@@ -266,7 +273,7 @@ def main():
         rec = registry.get(key, {})
         object_key = rec.get("source_object_key", key)
         obj = registry.get(object_key, rec)
-        bound = prepare_extraction(root, key, path)
+        bound = prepare_extraction(root, key, path, max_ocr_pages)
         extraction = bound["extraction"]
         identity = obj.get("identity", rec.get("identity", {}))
         page_range = rec.get("page_range", [])

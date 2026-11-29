@@ -5,7 +5,7 @@
 **Skills:** `sourcefidelity/sourcefidelity-skills-work` at `f4eb5b4`; 155 Python files, about 47k lines including tests.
 **Scope:** what the skills have carried over from the application, what they have not, and what is worth carrying over next.
 
-This is a source-level review. No live provider, model or OCR call was made. The executed checks were the offline batch suite (736 tests, pass) and `scripts/check_docs.py` (pass, with the existing `ARCHITECTURE.md`/`STATE.md` warnings). Five read-only audits covered retrieval, identity/extraction, citation/reference checks, judgment/evidence, and reporting/workflow; their claims were spot-checked against both trees.
+This is a source-level review. No live provider, model or OCR call was made. The executed checks were the offline batch suite (738 tests, pass) and `scripts/check_docs.py` (pass, with the existing `ARCHITECTURE.md`/`STATE.md` warnings). Five read-only audits covered retrieval, identity/extraction, citation/reference checks, judgment/evidence, and reporting/workflow; their claims were spot-checked against both trees.
 
 **Terms.** *Ported* means the capability exists with the same purpose. *Adapted* means the same idea implemented for a prompt-first, local, file-based skill; almost every port is a rewrite, not a copy. *Partial* names what is missing. *Out of scope* means application machinery the skills deliberately do not reproduce. The application is a reference implementation, not a target: the skills already exceed it in several areas, and some application behavior should not be ported.
 
@@ -139,7 +139,7 @@ Two findings were fixed while preparing this review; the rest are tracked in [PL
 - **Fixed: Category A formatting is reconciled.** `WORKER_CONTRACT_REVIEW.md` and `batch_report.py` now make `&`/`and`, *et al.*, initials, heading wording and citation punctuation Category A and remove the legacy formatting-notes category. The batch schema example is now version 5 and no longer carries `formatting_notes`.
 - **Planned (P3.5): refresh the public comparison note.** [`APP_SKILL_COMPARISON_PUBLIC.md`](APP_SKILL_COMPARISON_PUBLIC.md) still presents its "next opportunities" as future work; most of its discovery/acquisition items are now implemented.
 - **Planned (P3.5): README data handling.** The public-release plan asks the README to state that outputs can contain names, student IDs and quoted passages, and that retention is the instructor's responsibility; the README documents masking limits but not that retention/output-content statement.
-- **Planned (P3.5): status documents lag the tree.** `STATE.md` and `ARCHITECTURE.md` say 26 November while the changelog and code carry 29 November work; the docs check already warns that the `STATE.md` verification section is over budget.
+- **Planned (P3.5): status documents still lag.** `ARCHITECTURE.md` still says 26 November, and `STATE.md` §2 is over its section budget and makes up 56% of the file; the docs check warns on both. `STATE.md`'s date and current test count were refreshed on 29 November.
 - **Planned (P3.5): the legacy report table is inconsistent.** `align_report.py` still writes a "Formatting notes" column, and its header has 18 columns against 17 row values; `batch_report.py` writes no `## Paper summary` section for it to align. The row either restores the table or removes the tool and its SKILL reference.
 
 ## 6. Verification
@@ -147,7 +147,7 @@ Two findings were fixed while preparing this review; the rest are tracked in [PL
 ```sh
 # installed shared venv, Python 3.12
 ~/.dsh/skills/sourcefidelity-review/.venv/bin/python -I sourcefidelity-batch/scripts/test_pipeline.py
-# Ran 736 tests in 62.9s — OK
+# Ran 738 tests in 82.4s — OK
 
 ~/.dsh/skills/sourcefidelity-review/.venv/bin/python scripts/check_docs.py
 # ok, with the existing ARCHITECTURE/STATE section warnings

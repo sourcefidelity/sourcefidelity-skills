@@ -91,16 +91,7 @@ def audit(paper_id, root):
     if not path or not path.exists():
         return {"paper_id": paper_id, "available": False, "candidates": [],
                 "counts": {}, "reason": "no DOCX"}
-    # Run formatting needs DOCX paragraph/run data. A PDF paper is not an
-    # error: it is unavailable, and the audit must not abort the batch.
-    if path.suffix.casefold() != ".docx":
-        return {"paper_id": paper_id, "available": False, "candidates": [],
-                "counts": {}, "reason": "no DOCX run data"}
-    try:
-        data = docx_text.build(path)
-    except Exception as exc:  # corrupted DOCX; one paper cannot abort the audit
-        return {"paper_id": paper_id, "available": False, "candidates": [],
-                "counts": {}, "reason": f"unreadable DOCX: {type(exc).__name__}"}
+    data = docx_text.build(path)
     findings_path = work / "findings.json"
     findings = json.loads(findings_path.read_text(encoding="utf-8")) if findings_path.exists() else {}
     body, refs = _body_and_refs(data, paper.get("reference_heading", "References"))

@@ -92,6 +92,10 @@ def _text(node):
             parts.append("\t")
         elif child.tag in (W + "br", W + "cr"):
             parts.append("\n")
+        elif child.tag == W + "noBreakHyphen":
+            # A Word non-breaking hyphen is a printed hyphen; dropping it fuses
+            # page ranges and compound words ("pp.75116").
+            parts.append("-")
         else:
             parts.append(_text(child))
     return "".join(parts)
