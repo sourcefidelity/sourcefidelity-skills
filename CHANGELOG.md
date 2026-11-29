@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **R109 flag verification.** P240958 and P240975 source-level records match the
+  batch report exactly (3 misrepresented sources; 2 nonexistent sources).
+
 - **R107 acquisition categories.** `acquirable` now excludes unresolved and
   metadata-insufficient works, so the report counts no longer overlap. Suite:
   736 tests.
