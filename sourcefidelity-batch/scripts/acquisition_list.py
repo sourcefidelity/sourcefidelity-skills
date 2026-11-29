@@ -495,6 +495,8 @@ def main():
                   and ({"possible_match", "bibliographic_conflict"}
                        & set(w.get("identity_outcome", "").split("|")))]
     unresolved.sort(key=lambda w: (-w["paper_count"], w["source_key"]))
+    waiting_ids = {id(w) for w in insufficient + unresolved}
+    acquirable = [w for w in acquirable if id(w) not in waiting_ids]
     not_acquirable = [w for w in grouped
                       if w["retrieval"] == "nonexistent"]
     not_acquirable.sort(key=lambda w: (-w["paper_count"], w["source_key"]))

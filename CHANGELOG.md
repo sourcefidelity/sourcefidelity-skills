@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **R107 acquisition categories.** `acquirable` now excludes unresolved and
+  metadata-insufficient works, so the report counts no longer overlap. Suite:
+  736 tests.
+
 - **R104 Flew re-review completed.** Four papers re-judged against the supplied
   pp.84-100 extraction: P240935 C10 Qualified or Mixed; P240936 C1 Qualified or
   Mixed; P240943 C5 Supports; P240957 C2/C6/C7/C12/C16 Supports. Batch
