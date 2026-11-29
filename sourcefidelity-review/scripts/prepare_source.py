@@ -221,6 +221,8 @@ def main():
     ap.add_argument("--dpi", type=int, default=DEFAULT_DPI)
     ap.add_argument("--max-ocr-pages", type=int, default=0,
                     help="0 = all pages that need OCR")
+    ap.add_argument("--printed-pages", default="",
+                    help="extract only this printed range, e.g. 84-100")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--refresh-structure", action="store_true",
                     help="recompute front matter, outline, TOC and chapter bounds")
@@ -309,6 +311,18 @@ def main():
             page["printed"] = page["folio"]
         else:
             page["printed"] = ""
+
+    if args.printed_pages:
+        try:
+            low, high = (int(part) for part in args.printed_pages.split("-", 1))
+        except ValueError:
+            print("--printed-pages must be START-END", file=sys.stderr)
+            return 2
+        pages = [page for page in pages
+                 if page.get("printed") and low <= int(page["printed"]) <= high]
+        if not pages:
+            print("no pages fall in the requested printed range", file=sys.stderr)
+            return 2
 
     structure = detect_structure.public(detect_structure.detect(pdf, pages))
 
