@@ -27,6 +27,10 @@ Return `findings.json`. For each occurrence, judge the exact statement:
 - `Contradicts` — affirmative evidence conflicts.
 - `Not Supported` — adequate inspection shows the source does not establish it.
 - `Not Judged` — access or coverage prevents a defensible assessment; record why.
+Record `retrieval_attempt` for every source and occurrence: `not_attempted`,
+`attempted_ok`, `attempted_blocked`, `no_copy` or `no_url`. A page you did not
+try is not a completed search; a blocked fetch records the obstacle and does not
+become a negative finding. Do not exceed two live fetches for one citation.
 Record a per-source `use` for each cited reference: `evidence`, `example`,
 `opposing_view`, `framework`, `further_reading` or `referral`. A citation introduced
 by `see also`, `cf.` or `for further reading` is a referral: it is not evidence for
