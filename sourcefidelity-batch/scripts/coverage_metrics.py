@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Report retrieval coverage and Not Judged causes for a batch."""
+from __future__ import annotations
+import argparse, collections, glob, json, os
+
+def collect(root):
+    reasons = collections.Counter(); papers = 0; occurrences = 0
+    inspected = 0; retrieval_attempts = collections.Counter()
+    for path in glob.glob(os.path.join(root, "P*", "summary.json")):
+        papers += 1
+        data = json.load(open(path, encoding="utf-8"))
+        occ = data.get("occurrences") or {}
+        occurrences += int(occ.get("total", 0) or 0)
+        for source in data.get("sources", []) or []:
+            if source.get("retrieval") == "retrieved":
+                inspected += 1
+            retrieval_attempts[source.get("retrieval", "unknown")] += 1
+        for occurrence in data.get("not_judged_reasons") and [] or []:
+            reasons[occurrence] += 1
+    not_judged = {}
+    for path in glob.glob(os.path.join(root, "P*", "findings.json")):
+        data = json.load(open(path, encoding="utf-8"))
+        for occurrence in data.get("occurrences", []) or []:
+            if occurrence.get("judgment") == "Not Judged":
+                reasons[occurrence.get("not_judged_reason") or "unspecified"] += 1
+    return {"papers": papers, "occurrences": occurrences,
+            "inspected_sources": inspected,
+            "retrieval_attempts": dict(retrieval_attempts),
+            "not_judged_by_reason": dict(reasons),
+            "not_judged_total": sum(reasons.values())}
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--batch", required=True)
+    ap.add_argument("--out", default="")
+    args = ap.parse_args()
+    result = collect(os.path.abspath(args.batch))
+    path = args.out or os.path.join(args.batch, "_work", "coverage-metrics.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(result, open(path, "w", encoding="utf-8"), indent=1)
+    print(json.dumps(result, indent=1))
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
