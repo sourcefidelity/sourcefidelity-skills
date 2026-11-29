@@ -328,6 +328,8 @@ def main():
         except (OSError, ValueError):
             findings = {}
         for value in (findings.get("formatting_dispositions") or {}).values():
+            if not isinstance(value, dict):
+                continue
             if value.get("disposition") == "confirmed":
                 formatting_confirmed += 1
             elif value.get("disposition") == "rejected":
@@ -426,11 +428,14 @@ def main():
               f"{item.get('citation_count', 0)} | {ident} | {blocker} |")
         w("")
         not_acq = acq.get("not_acquirable", [])
-        unver = acq.get("unverifiable", [])
-        if not_acq or unver:
-            w(f"{len(not_acq)} further works were not acquirable as cited (shown not to exist), "
-              f"and {len(unver)} could not be located and need identity confirmation before any "
-              f"file is acquired. Both lists are in the acquisition file.\n")
+        unresolved = acq.get("unresolved", [])
+        insufficient = acq.get("insufficient", [])
+        confirm = len(unresolved) + len(insufficient)
+        if not_acq or confirm:
+            w(f"{len(not_acq)} further works were not acquirable as cited (shown not to exist); "
+              f"{confirm} need identity confirmation or fuller metadata before a file is acquired "
+              f"({len(unresolved)} unresolved/conflicting, {len(insufficient)} metadata-insufficient). "
+              f"See the acquisition list for both groups.\n")
 
     w("## Adapter availability\n")
     unavailable = []
