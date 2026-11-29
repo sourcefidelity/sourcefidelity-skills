@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Panel work closed.** R91 (three-pass consensus) and R98 (prepared-window coverage) are marked
+  Done. Packet coverage varies with source readability and is accepted as an operational limitation;
+  the verified contract is 8/8 fresh batch workers, 3/3 panel samples per ready packet, and clean
+  validation/render.
+
 - **Fresh full-batch regression passed.** Eight fresh paper workers completed a new batch root
   (`batch-20261129-0100`) on the repaired prepared inputs: 8/8 complete, `validate_batch` 0 errors/0
   warnings, batch report written, no papers flagged. This is a worker rerun, not a fresh source
