@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Flew windows restored; ANU OA route narrowed.** Rebuilding the four Flew tasks
+  after R100 yields 3/3/5/20 Flew windows. The ANU landing-page route fails inside
+  `public_fetch` with `limitation: tls` even though curl returns HTTP 200; live OA
+  acquisition remains blocked there. Suite: 736 tests.
+
 - **OA representation-kind port.** `fetch_open_sources.py` now handles OA
   locations by kind: PDFs are downloaded and extracted through
   `resolve_dois.extract_pdf`, HTML landing pages yield repository PDF links, and
