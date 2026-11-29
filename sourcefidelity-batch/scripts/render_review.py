@@ -784,6 +784,8 @@ def main():
                     help="validate the inventory against the prepared candidates")
     ap.add_argument("--require-gate", action="store_true",
                     help="require a complete reading-gate report for every occurrence")
+    ap.add_argument("--require-fresh-task", action="store_true",
+                    help="refuse rendering when the task is stale against its sources")
     args = ap.parse_args()
     if args.strict_inventory and not args.inventory:
         ap.error("--strict-inventory requires --inventory")
@@ -814,6 +816,12 @@ def main():
         summary["hyperlinks"] = {**observations, "hl_total": max(derived, floor)}
     inventory = load(args.inventory, {}) if args.inventory else None
     task = load(os.path.join(work, "task.json"), {})
+    if args.require_fresh_task and task:
+        import audit_task_freshness
+
+        stale = audit_task_freshness.stale_task(root, task)
+        if stale:
+            fail("stale task: " + "; ".join(stale))
     if args.strict_inventory:
         from validate_inventory import validate as validate_inventory
 
