@@ -5573,6 +5573,44 @@ class FindingsIdentitySyncTests(unittest.TestCase):
         self.assertEqual(works["blocked"]["identity_status"], "unresolved")
 
 
+class ExtractionBindingTests(unittest.TestCase):
+    def test_wrong_chapter_extraction_is_detected_and_cleared(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "extract"
+            folder.mkdir()
+            (folder / "pages.csv").write_text(
+                "pdf_page,printed_folio,source,confidence,chars,words\n"
+                "1,121,native,1.0,100,20\n2,122,native,1.0,100,20\n",
+                encoding="utf-8")
+            source = {"extraction": str(folder / "text.txt"),
+                      "page_range": [84, 100], "supplied_file": "book.pdf",
+                      "identity_status": "supplied_confirmed"}
+            (folder / "text.txt").write_text("text", encoding="utf-8")
+            self.assertTrue(mt.extraction_mismatch(source))
+            mt.clear_mismatched_extraction(source)
+        self.assertEqual(source["extraction"], "")
+        self.assertEqual(source["identity_status"], "unresolved")
+        self.assertIn("does not cover", source["match_issue"])
+
+
+class OpenAlexLocationTests(unittest.TestCase):
+    def test_all_locations_are_exposed_for_repository_fallback(self):
+        work = {"id": "W1", "title": "T", "publication_year": 2024,
+                "open_access": {"is_oa": True, "oa_url": "https://publisher/pdf"},
+                "best_oa_location": {"pdf_url": "https://publisher/pdf"},
+                "locations": [
+                    {"is_oa": True, "pdf_url": "https://publisher/pdf",
+                     "landing_page_url": "https://publisher/landing",
+                     "source": {"display_name": "Publisher"}},
+                    {"is_oa": False, "landing_page_url": "https://repo/handle/1",
+                     "source": {"display_name": "ANU Open Research"}},
+                ]}
+        result = providers._openalex_work(work, {})
+        self.assertEqual(result["locations"][0]["pdf_url"], "https://publisher/pdf")
+        self.assertEqual(result["locations"][1]["landing_page_url"],
+                         "https://repo/handle/1")
+
+
 class WebWindowFallbackTests(unittest.TestCase):
     def test_cached_page_without_terms_becomes_whole_page_window(self):
         with tempfile.TemporaryDirectory() as tmp:

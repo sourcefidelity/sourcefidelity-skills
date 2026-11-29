@@ -47,6 +47,18 @@ def _openalex_work(work, result):
     location = work.get("best_oa_location") or work.get("primary_location") or {}
     access = (location.get("pdf_url") or location.get("landing_page_url")
               or (work.get("open_access") or {}).get("oa_url") or "")
+    locations = []
+    for item in work.get("locations") or []:
+        url = item.get("pdf_url") or item.get("landing_page_url") or ""
+        if not url:
+            continue
+        locations.append({
+            "is_oa": bool(item.get("is_oa")),
+            "pdf_url": item.get("pdf_url") or "",
+            "landing_page_url": item.get("landing_page_url") or "",
+            "url": url,
+            "source": ((item.get("source") or {}).get("display_name") or ""),
+        })
     return {
         "provider": "openalex",
         "found": bool(work.get("id")),
@@ -54,6 +66,7 @@ def _openalex_work(work, result):
         "year": _year(work.get("publication_year")),
         "doi": (work.get("doi") or "").replace("https://doi.org/", ""),
         "access_url": access,
+        "locations": locations,
         "is_oa": bool((work.get("open_access") or {}).get("is_oa")),
         "limitation": result.get("limitation", ""),
     }

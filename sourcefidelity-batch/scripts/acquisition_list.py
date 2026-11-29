@@ -471,27 +471,32 @@ def main():
             pass
     media = [w for w in grouped if is_media(w["source"])]
     text_works = [w for w in grouped if not is_media(w["source"])]
-    # A work whose search never ran because an adapter was down is not a finding.
+    # A supplied or already-read work is not awaiting a copy, even when its
+    # citation-level search status says "not_searched".
+    text_works = [w for w in text_works
+                  if w["retrieval"] not in ("retrieved", "nonexistent")
+                  and not w.get("registry_supplied")]
     not_searched = [w for w in text_works if w.get("search_status") == "not_searched"]
     not_searched.sort(key=lambda w: (-w["paper_count"], w["source_key"]))
     text_works = [w for w in text_works if w.get("search_status") != "not_searched"]
-    acquirable = [w for w in text_works if w["retrieval"] in ("not_retrieved", "identity_only")]
+    acquirable = [w for w in text_works
+                  if w["retrieval"] in ("not_retrieved", "identity_only")]
     acquirable.sort(key=lambda w: (-w["paper_count"], -w["citation_count"], w["source_key"]))
     unverifiable = [w for w in text_works
                     if w["retrieval"] == "unverifiable"
                     and not ({"insufficient_metadata", "possible_match", "bibliographic_conflict"}
                              & set(w.get("identity_outcome", "").split("|")))]
     unverifiable.sort(key=lambda w: (-w["paper_count"], -w["citation_count"], w["source_key"]))
-    insufficient = [w for w in text_works
+    insufficient = [w for w in acquirable
                     if "insufficient_metadata" in w.get("identity_outcome", "")]
     insufficient.sort(key=lambda w: (-w["paper_count"], w["source_key"]))
-    unresolved = [w for w in text_works
+    unresolved = [w for w in acquirable
                   if w not in insufficient
                   and ({"possible_match", "bibliographic_conflict"}
                        & set(w.get("identity_outcome", "").split("|")))]
     unresolved.sort(key=lambda w: (-w["paper_count"], w["source_key"]))
     not_acquirable = [w for w in grouped
-                      if w["retrieval"] == "nonexistent" and w.get("search_status") != "not_searched"]
+                      if w["retrieval"] == "nonexistent"]
     not_acquirable.sort(key=lambda w: (-w["paper_count"], w["source_key"]))
     unknown = [w for w in text_works if w["retrieval"] == "unknown"]
 

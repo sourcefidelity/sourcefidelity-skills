@@ -15,6 +15,7 @@ Writes ROOT/_work/<paper-id>/task.json.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -634,6 +635,40 @@ def match_refs(citation, refs):
                               if "r_id" in member))
 
 
+def extraction_mismatch(source):
+    """True when a supplied extraction does not cover a chapter's cited pages."""
+    extraction = source.get("extraction") or ""
+    page_range = source.get("page_range") or []
+    if not extraction or len(page_range) != 2:
+        return False
+    pages_csv = os.path.join(os.path.dirname(extraction), "pages.csv")
+    if not os.path.isfile(pages_csv):
+        return False
+    folios = []
+    try:
+        with open(pages_csv, encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                try:
+                    folios.append(int(float(row.get("printed_folio") or 0)))
+                except (TypeError, ValueError):
+                    continue
+    except OSError:
+        return False
+    if not folios:
+        return False
+    return not any(page_range[0] <= folio <= page_range[1] for folio in folios)
+
+
+def clear_mismatched_extraction(source):
+    if extraction_mismatch(source):
+        source["extraction"] = ""
+        source["supplied_file"] = ""
+        source["identity_status"] = "unresolved"
+        source["match_issue"] = "supplied extraction does not cover the cited page range"
+        return True
+    return False
+
+
 def source_windows(root, rid, source, phrases, width, limit, cache,
                    quotes=None, locator="", citation=None):
     """Prepare windows and coverage for exactly one cited reference."""
@@ -815,6 +850,8 @@ def main():
                               or rec.get("supplied_file", "")),
         }
 
+    for source in sources.values():
+        clear_mismatched_extraction(source)
     attach_open_sources(root, sources)
     windows_by_c = {}
     window_status = {}

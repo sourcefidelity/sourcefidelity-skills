@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Acquisition and supplied-chapter repairs.** `make_task` now rejects a supplied
+  extraction whose printed pages do not overlap the cited chapter range; the four
+  misattached Flew/Christopherson tasks were repaired. Acquisition categories now
+  exclude supplied/retrieved works (not_searched 635→93 on the 117-paper batch) and
+  the report states 14 identity/metadata confirmations instead of 0. OpenAlex all-
+  location data and repository landing-page traversal were added to OA acquisition.
+  R100 (full edited-collection chapter extraction) remains in progress.
+  Pipeline suite: 735 tests.
+
 - **Panel work closed.** R91 (three-pass consensus) and R98 (prepared-window coverage) are marked
   Done. Packet coverage varies with source readability and is accepted as an operational limitation;
   the verified contract is 8/8 fresh batch workers, 3/3 panel samples per ready packet, and clean

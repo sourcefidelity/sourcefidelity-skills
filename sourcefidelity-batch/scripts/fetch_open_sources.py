@@ -15,8 +15,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -129,6 +131,10 @@ def resolve(record):
     urls = []
     if oa.get("access_url"):
         urls.append(("openalex", oa["access_url"]))
+    for location in oa.get("locations") or []:
+        for url in (location.get("pdf_url"), location.get("landing_page_url")):
+            if url and url not in {item[1] for item in urls}:
+                urls.append(("openalex_location", url))
     if ident.get("doi"):
         for url in providers.crossref_pdf_links(ident["doi"]):
             if url not in {item[1] for item in urls}:
@@ -137,6 +143,15 @@ def resolve(record):
         attempt = try_text(provider_name, url)
         if attempt.get("classification") == "full_text":
             return attempt
+        # A repository landing page often links its accepted manuscript PDF.
+        if attempt.get("text"):
+            for pdf_url in re.findall(r'href=["\']([^"\']+\.pdf[^"\']*)', attempt["text"], re.I):
+                if pdf_url.startswith("/"):
+                    base = urllib.parse.urlsplit(url)
+                    pdf_url = f"{base.scheme}://{base.netloc}{pdf_url}"
+                nested = try_text("repository_pdf", pdf_url)
+                if nested.get("classification") == "full_text":
+                    return nested
     ia = providers.ia_search(title, ident["year"])
     if ia.get("classification") == "full_text" and ia.get("text_url"):
         attempt = try_text("internet_archive", ia["text_url"])
@@ -158,7 +173,7 @@ def resolve(record):
             "limitation": limitation}
 
 
-def collect(root, limit=0, dry_run=False):
+def collect(root, limit=0, dry_run=False, only=()):
     started = time.monotonic()
     works = registry_works(root)
     allowlist_path = os.path.join(root, "_work", "uncited-allowlist.json")
@@ -169,6 +184,8 @@ def collect(root, limit=0, dry_run=False):
         allowlist = set()
     index, found, limited, uncited = {}, 0, 0, 0
     for key, record in works.items():
+        if only and key not in only:
+            continue
         if ("citation_count" in record and not int(record.get("citation_count") or 0)
                 and key not in allowlist):
             uncited += 1
@@ -213,8 +230,12 @@ def main():
     ap.add_argument("--batch", required=True)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--only", default="",
+                    help="comma-separated source keys; default all unresolved works")
     args = ap.parse_args()
-    print(json.dumps(collect(os.path.abspath(args.batch), args.limit, args.dry_run), indent=1))
+    only = tuple(part.strip() for part in args.only.split(",") if part.strip())
+    print(json.dumps(collect(os.path.abspath(args.batch), args.limit,
+                             args.dry_run, only), indent=1))
     return 0
 
 
