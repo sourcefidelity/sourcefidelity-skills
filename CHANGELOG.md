@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R126/R127 completed.** All 415 Not Judged records now use canonical causes
+  (access_blocked 182, no_extractable_text 143, no_window 53,
+  identity_unresolved 24, no_reference_entry 8, abstract_only 4,
+  no_relevant_full_text 1); missing reason is a validation error. Suite: 751 tests.
+
 - **R122/R123 routing and identity audit.** Claims with no reference, unresolved
   identity or no window are routed before model calls; the batch identity report
   finds 14 missing-reference and 6 unresolved-identity claims. Suite: 751 tests.

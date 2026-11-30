@@ -18,6 +18,37 @@ def infer_reason(note):
     return "model_abstained"
 
 
+def canonical_reason(note, current=""):
+    """Classify a legacy reason from the finding note."""
+    note = (note or "").casefold()
+    if any(w in note for w in ("no reference entry", "no entry in the reference",
+                               "has no entry", "not in the reference list",
+                               "absence from the reference list")):
+        return "no_reference_entry"
+    if any(w in note for w in ("different book", "different author", "another author",
+                               "different work", "different article", "wrong work",
+                               "identifies another", "mismatch")):
+        return "identity_unresolved"
+    if any(w in note for w in ("403", "429", "401", "cloudflare", "captcha", "bot challenge",
+                               "tls", "timeout", "timed out", "dead", "404", "login",
+                               "javascript shell", "js shell", "could not be opened",
+                               "could not be fetched", "access denied")):
+        return "access_blocked"
+    if any(w in note for w in ("abstract only", "only the abstract", "only an abstract")):
+        return "abstract_only"
+    if any(w in note for w in ("no extractable text", "book page", "blurb", "catalogue record",
+                               "publisher summary", "publisher page", "identity only",
+                               "not content evidence")):
+        return "no_extractable_text"
+    if any(w in note for w in ("not in the supplied extraction", "absent from the supplied extraction",
+                               "no supplied", "no extraction", "no source text", "no window",
+                               "no copy", "not supplied", "pages are absent")):
+        return "no_window"
+    if current == "no_relevant_full_text" or "no relevant" in note:
+        return "no_relevant_full_text"
+    return "no_extractable_text"
+
+
 def normalize(root):
     changed = 0
     paths = (glob.glob(os.path.join(root, "P*", "findings.json"))
@@ -39,8 +70,14 @@ def normalize(root):
                 else:
                     occurrence["retrieval_attempt"] = "attempted_ok"
                 changed += 1
-            if not occurrence.get("not_judged_reason"):
-                occurrence["not_judged_reason"] = infer_reason(occurrence.get("note"))
+            reason = occurrence.get("not_judged_reason") or ""
+            canonical = {"identity_unresolved","no_reference_entry","source_missing",
+                         "access_blocked","no_extractable_text","abstract_only","no_window",
+                         "over_budget","passage_not_found","absence_not_established",
+                         "model_declined","samples_split","insufficient_samples",
+                         "no_relevant_full_text"}
+            if reason not in canonical:
+                occurrence["not_judged_reason"] = canonical_reason(occurrence.get("note"), reason)
                 changed += 1
         json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return changed

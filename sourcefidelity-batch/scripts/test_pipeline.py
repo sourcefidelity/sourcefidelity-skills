@@ -5608,7 +5608,7 @@ class RetrievalAttemptTests(unittest.TestCase):
             nra.normalize(str(root))
             occ=json.load(open(paper/'findings.json'))['occurrences'][0]
             self.assertEqual(occ['retrieval_attempt'],'attempted_blocked')
-            self.assertEqual(occ['not_judged_reason'],'source_unreadable')
+            self.assertEqual(occ['not_judged_reason'],'access_blocked')
 
 
 class WebPrefetchTests(unittest.TestCase):
