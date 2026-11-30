@@ -180,8 +180,9 @@ def check_findings(root, pid):
         missing_attempt = [o.get("id") for o in f.get("occurrences", []) or []
                            if o.get("judgment") == "Not Judged"
                            and not o.get("retrieval_attempt")]
+        hard_errors = []
         if missing_reason:
-            warns.append(f"Not Judged without reason: {', '.join(missing_reason[:6])}")
+            hard_errors.append(f"Not Judged without reason: {', '.join(missing_reason[:6])}")
         if missing_attempt:
             warns.append(f"Not Judged without retrieval_attempt: {', '.join(missing_attempt[:6])}")
         legacy = [f"{o.get('id')}:{o.get('not_judged_reason')}"
@@ -201,7 +202,9 @@ def check_findings(root, pid):
             if found_b != counts["B"]:
                 errors.append(f"summary B {found_b} != findings B {counts['B']}")
             if errors:
-                return errors, []
+                return errors, warns
+        if hard_errors:
+            return hard_errors, warns
     return [], warns
 
 
