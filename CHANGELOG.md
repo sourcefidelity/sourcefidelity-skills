@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **R122/R123 routing and identity audit.** Claims with no reference, unresolved
+  identity or no window are routed before model calls; the batch identity report
+  finds 14 missing-reference and 6 unresolved-identity claims. Suite: 751 tests.
+
 - **R121 canonical Not Judged taxonomy.** Added canonical reason vocabulary,
   removed the `model_abstained` default, mapped missing extraction to
   `no_extractable_text`, and validation warns on legacy reasons. Suite: 749 tests.
