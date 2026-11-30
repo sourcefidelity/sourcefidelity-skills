@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Port Work-chat retrieval stages.** Added `use_retrieved_sources.py` (PDF,
+  supplied-PDF, JavaScript-shell and Wayback recovery bound to registry sources)
+  and `abstract_attention_pass.py`; updated batch SKILL/ADDENDUM with the
+  3d-fetch stage. Suite: 751 tests.
+
 - **Acquisition-pending recovery.** Parallel web prefetch fetched 936 URL works
   (779 full text); rebuilt tasks recovered three pending claims (P240940 C7
   Supports, P240973 C4 Qualified, C18 Supports). Remaining Not Judged: 412;
