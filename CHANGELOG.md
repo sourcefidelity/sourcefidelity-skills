@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Web recovery cleanup.** Recovered papers now carry updated reference notes and
+  limitations; the wrong Tomlinson 1996 URL was cleared; gzip-encoded web bodies
+  are decoded and the Ofcom page is cached as full text. Suite: 749 tests.
+
 - **Web-source recovery.** Cached web text is now attached as task windows;
   nine newly fetched URLs were bound and five papers re-judged (9 claims).
   Batch totals: Supports 1168, Qualified 354, Not Judged 415, B 1217; report

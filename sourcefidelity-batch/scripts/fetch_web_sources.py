@@ -11,6 +11,7 @@ it as evidence windows. A blocked or unreadable page is cached as a limitation.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -57,9 +58,19 @@ def task_urls(root):
     return urls
 
 
+def _decoded_body(result):
+    body = result.get("body") or b""
+    if body[:2] == b"\x1f\x8b":
+        try:
+            return gzip.decompress(body)
+        except OSError:
+            return body
+    return body
+
+
 def html_result(result):
     """Convert an HTML fetch body into the cached text representation."""
-    body = result.get("body") or b""
+    body = _decoded_body(result)
     content_type = str(result.get("content_type") or "").lower()
     head = body[:512].lstrip().lower()
     if ("html" not in content_type and not head.startswith((b"<!doctype", b"<html"))
@@ -87,7 +98,7 @@ def html_result(result):
 
 def pdf_result(result, root):
     """Convert a fetched PDF body into cached evidence text."""
-    body = result.get("body") or b""
+    body = _decoded_body(result)
     if not body[:4] == b"%PDF":
         return result
     handle, path = tempfile.mkstemp(suffix=".pdf")

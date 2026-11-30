@@ -5713,6 +5713,13 @@ class WaybackTests(unittest.TestCase):
 
 
 class WebFetchConversionTests(unittest.TestCase):
+    def test_gzip_encoded_web_body_is_decoded(self):
+        import gzip
+        body = gzip.compress(b"<html><body>Ofcom Media Act update test body</body></html>")
+        converted = fws.html_result({"content_type": "text/html", "body": body})
+        self.assertIn("Media Act update", converted["text"])
+
+
     def test_html_body_becomes_full_text(self):
         result = {"status": 200, "content_type": "text/html",
                   "body": (b"<html><head><title>Article</title></head><body><p>"
