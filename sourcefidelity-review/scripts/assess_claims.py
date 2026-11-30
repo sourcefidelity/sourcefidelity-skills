@@ -153,9 +153,7 @@ def bounded_response(path):
         return core.parse_response(handle.read(core.MAX_RESPONSE_BYTES + 1))
 
 
-NOT_JUDGED_REASONS = ("source_missing", "source_unreadable", "identity_unresolved",
-                     "no_window", "over_budget", "model_abstained",
-                     "samples_split", "insufficient_samples")
+from sourcefidelity_core.not_judged import CANONICAL_REASONS as NOT_JUDGED_REASONS
 
 
 def packet_failure_reason(task, occurrence):
@@ -172,7 +170,7 @@ def packet_failure_reason(task, occurrence):
         if not source.get("identity_status") or source.get("identity_status") == "unresolved":
             return "identity_unresolved"
         if not source.get("extraction"):
-            return "source_unreadable"
+            return "no_extractable_text"
     if not any(windows.get(occurrence.get("candidate_id") or "", [])):
         # Older inventories may key windows by citation ID; try both.
         if not any(windows.get(cid, []) for cid in [occurrence.get("id", "")]):
@@ -213,11 +211,11 @@ def get_result(work, cid, packet, limitation, root="", required_samples=0):
         sources = core.response_evidence(packet, response)
         if (response["judgment"] in ("Supports", "Contradicts")
                 and not core.evidence_anchored(packet, sources)):
-            return "Not Judged", "The judgment has no claim-specific evidence anchor.", [], "model_abstained"
+            return "Not Judged", "The judgment has no claim-specific evidence anchor.", [], "model_declined"
     except FileNotFoundError:
-        return "Not Judged", "No judgment was recorded for this claim.", [], "model_abstained"
+        return "Not Judged", "No judgment was recorded for this claim.", [], "source_missing"
     except (OSError, ValueError):
-        return "Not Judged", "The saved judgment is invalid or bound to an earlier packet.", [], "model_abstained"
+        return "Not Judged", "The saved judgment is invalid or bound to an earlier packet.", [], "source_missing"
     return response["judgment"], " ".join(response["reason"].split()), sources, (
         "model_abstained" if response["judgment"] == "Not Judged" else "")
 
@@ -264,7 +262,8 @@ def assemble(work, paper_id, task, inventory, prepared, metadata, required_sampl
     for occurrence in occurrences:
         code = occurrence.get("not_judged_reason")
         if occurrence.get("judgment") == "Not Judged":
-            reasons[code if code in reasons else "model_abstained"] += 1
+            code = code if code in reasons else "source_missing"
+            reasons[code] += 1
     findings["not_judged_reasons"] = reasons
     for key in ("references", "works", "uncited"):
         findings.setdefault(key, inventory.get(key, []))
