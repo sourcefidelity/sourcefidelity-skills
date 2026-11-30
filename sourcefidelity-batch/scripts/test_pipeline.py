@@ -40,6 +40,7 @@ import audit_task_freshness as atf  # noqa: E402
 import audit_tasks as at  # noqa: E402
 import prefetch_web as pw  # noqa: E402
 import normalize_retrieval_attempt as nra  # noqa: E402
+import route_claims as rc  # noqa: E402
 import document_profile as ats  # noqa: E402
 import text_overlap as overlap  # noqa: E402
 import confirm_nonexistence as cn  # noqa: E402
@@ -5629,6 +5630,20 @@ class WebPrefetchTests(unittest.TestCase):
                 'c':{'citation_count':2,'identity':{'url':'https://x/c'},'supplied_file':'s.pdf'},
                 'd':{'citation_count':0,'identity':{'url':'https://x/d'}}}}),encoding='utf-8')
             self.assertEqual([k for k,_ in pw.candidates(str(root))], ['a'])
+
+
+class ClaimRoutingTests(unittest.TestCase):
+    def test_missing_reference_is_routed_before_model(self):
+        task={"candidates":{"citations":[{"id":"X1","likely_r_ids":[]}]},"sources":{}}
+        routes=rc.enrich_routes(task,{"routes":[{"citation_id":"X1","window_count":0}]})
+        self.assertEqual(routes["routes"][0]["not_judged_reason"],"no_reference_entry")
+        self.assertFalse(routes["routes"][0]["model_judgment"])
+
+    def test_unresolved_identity_is_routed_before_model(self):
+        task={"candidates":{"citations":[{"id":"X1","likely_r_ids":["R1"]}]},
+              "sources":{"R1":{"identity_status":"unresolved"}}}
+        routes=rc.enrich_routes(task,{"routes":[{"citation_id":"X1","window_count":0}]})
+        self.assertEqual(routes["routes"][0]["not_judged_reason"],"identity_unresolved")
 
 
 class TaskFreshnessTests(unittest.TestCase):
