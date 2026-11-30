@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Acquisition-pending recovery.** Parallel web prefetch fetched 936 URL works
+  (779 full text); rebuilt tasks recovered three pending claims (P240940 C7
+  Supports, P240973 C4 Qualified, C18 Supports). Remaining Not Judged: 412;
+  no_window queue: 24 acquisition-pending, 21 no-source. Suite: 751 tests.
+
 - **R123–R125 completed.** Identity reconciliation reports 14 missing-reference
   and 6 unresolved-identity claims; every no_window claim has a resolution
   (32 acquisition-pending, 21 no-source-available); the single full-text case is

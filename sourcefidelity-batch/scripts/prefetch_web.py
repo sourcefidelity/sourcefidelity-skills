@@ -10,6 +10,7 @@ URL-less reference is left to the host search/worker policy.
 """
 from __future__ import annotations
 import argparse, json, os, sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -61,6 +62,7 @@ def main(argv=None):
     ap.add_argument("--batch", required=True)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--no-wayback", action="store_true")
+    ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--search-plan", action="store_true",
                     help="write URL-less title queries to _work/web-search-plan.json")
     ap.add_argument("--apply-results", default="",
@@ -100,20 +102,27 @@ def main(argv=None):
         items = items[: args.limit]
     report = {"schema": "web-prefetch-v1", "attempted": 0, "full_text": 0,
               "limited": 0, "works": {}}
-    for key, url in items:
+    def fetch(item):
+        key, url = item
         text, meta = web_cache.text_for(root, url)
         if not text:
             fws.fetch_urls(root, {url: key}, allow_wayback=not args.no_wayback)
             text, meta = web_cache.text_for(root, url)
-        report["attempted"] += 1
-        report["works"][key] = {"url": url, "status": meta.get("status"),
-                                "final_url": meta.get("final_url", url),
-                                "classification": meta.get("classification", "unavailable"),
-                                "limitation": meta.get("limitation", "")}
-        if text and meta.get("classification") == "full_text":
-            report["full_text"] += 1
-        else:
-            report["limited"] += 1
+        return key, url, text, meta
+
+    with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+        futures = [pool.submit(fetch, item) for item in items]
+        for future in as_completed(futures):
+            key, url, text, meta = future.result()
+            report["attempted"] += 1
+            report["works"][key] = {"url": url, "status": meta.get("status"),
+                                    "final_url": meta.get("final_url", url),
+                                    "classification": meta.get("classification", "unavailable"),
+                                    "limitation": meta.get("limitation", "")}
+            if text and meta.get("classification") == "full_text":
+                report["full_text"] += 1
+            else:
+                report["limited"] += 1
     path = os.path.join(root, "_work", "web-prefetch.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(report, open(path, "w", encoding="utf-8"), indent=1)
