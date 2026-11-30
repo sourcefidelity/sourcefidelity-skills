@@ -2876,7 +2876,7 @@ class BatchIntegrityTests(unittest.TestCase):
         unreadable = {"sources": {"R1": {"identity_status": "supplied_confirmed",
                                          "extraction": ""}}, "windows": {}}
         self.assertEqual(claims_cli.packet_failure_reason(unreadable, occurrence),
-                         "source_unreadable")
+                         "no_extractable_text")
         no_window = {"sources": base["sources"], "windows": {}}
         self.assertEqual(claims_cli.packet_failure_reason(no_window, occurrence), "no_window")
 
@@ -6129,8 +6129,8 @@ class ClaimAssessmentTests(unittest.TestCase):
         self.write(self.work / "task.json", task)
         self.run_claims("render")
         findings = json.loads((self.work / "claim-findings.json").read_text(encoding="utf-8"))
-        self.assertEqual(findings["not_judged_reasons"]["source_unreadable"], 1)
-        self.assertEqual(findings["not_judged_reasons"]["model_abstained"], 0)
+        self.assertEqual(findings["not_judged_reasons"]["no_extractable_text"], 1)
+        self.assertEqual(findings["not_judged_reasons"]["source_missing"], 0)
 
     def test_rejects_invalid_responses_and_abstains_on_stale_record(self):
         response = self.response()

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **R121 canonical Not Judged taxonomy.** Added canonical reason vocabulary,
+  removed the `model_abstained` default, mapped missing extraction to
+  `no_extractable_text`, and validation warns on legacy reasons. Suite: 749 tests.
+
 - **Web recovery cleanup.** Recovered papers now carry updated reference notes and
   limitations; the wrong Tomlinson 1996 URL was cleared; gzip-encoded web bodies
   are decoded and the Ofcom page is cached as full text. Suite: 749 tests.

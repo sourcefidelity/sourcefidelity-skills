@@ -21,6 +21,7 @@ if _BOOTSTRAP_HERE not in _bootstrap_sys.path:
 import paper_index  # noqa: E402
 import render_review  # noqa: E402
 from sourcefidelity_core import finding_counts
+from sourcefidelity_core import not_judged
 import formatting  # noqa: E402
 import uncited_adjudicate  # noqa: E402
 import json
@@ -183,6 +184,13 @@ def check_findings(root, pid):
             warns.append(f"Not Judged without reason: {', '.join(missing_reason[:6])}")
         if missing_attempt:
             warns.append(f"Not Judged without retrieval_attempt: {', '.join(missing_attempt[:6])}")
+        legacy = [f"{o.get('id')}:{o.get('not_judged_reason')}"
+                  for o in f.get("occurrences", []) or []
+                  if o.get("judgment") == "Not Judged"
+                  and o.get("not_judged_reason")
+                  and not not_judged.is_canonical(o["not_judged_reason"])]
+        if legacy:
+            warns.append("legacy Not Judged reason(s): " + ", ".join(legacy[:6]))
         counts = finding_counts.render_counts(f)
         if summary:
             errors = artifact_parity_errors(f, summary)
