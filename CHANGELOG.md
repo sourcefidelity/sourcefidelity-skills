@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **R123–R125 completed.** Identity reconciliation reports 14 missing-reference
+  and 6 unresolved-identity claims; every no_window claim has a resolution
+  (32 acquisition-pending, 21 no-source-available); the single full-text case is
+  now `absence_not_established`. Batch validates clean.
+
 - **R126/R127 completed.** All 415 Not Judged records now use canonical causes
   (access_blocked 182, no_extractable_text 143, no_window 53,
   identity_unresolved 24, no_reference_entry 8, abstract_only 4,
