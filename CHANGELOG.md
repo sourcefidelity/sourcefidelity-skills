@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Body-title formatting audit ordering.** Formatting audit records whether the
+  body-title pass ran against findings; validation warns on an early run.
+  Skill/addendum require the pass after workers. Suite: 751 tests.
+
 - **Port Work-chat retrieval stages.** Added `use_retrieved_sources.py` (PDF,
   supplied-PDF, JavaScript-shell and Wayback recovery bound to registry sources)
   and `abstract_attention_pass.py`; updated batch SKILL/ADDENDUM with the
