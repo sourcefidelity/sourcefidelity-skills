@@ -187,7 +187,10 @@ def audit(paper_id, root):
         add("reference-heading-wording", {"id": "HEAD", "text": heading}, heading,
             "References", heading, "non-standard reference heading")
 
+    works = [item for item in (findings.get("works") or [])
+             if item.get("mention_type") != "passing"]
     return {"paper_id": paper_id, "available": True, "candidates": candidates,
+            "body_checked": bool(works), "findings_works": len(works),
             "counts": {"candidates": len(candidates),
                        "body_title_roman": sum(1 for c in candidates if c["kind"] == "body-title-roman"),
                        "reference": sum(1 for c in candidates if c["kind"].startswith("reference"))}}

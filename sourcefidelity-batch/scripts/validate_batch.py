@@ -225,7 +225,14 @@ def check_formatting(root, pid):
             findings = {}
     disposed = findings.get("formatting_dispositions") or {}
     missing = [c.get("id") for c in candidates if c.get("id") not in disposed]
-    return [f"{len(missing)} formatting candidate(s) lack a disposition"] if missing else []
+    warns = [f"{len(missing)} formatting candidate(s) lack a disposition"] if missing else []
+    if block.get("body_checked") is False:
+        analysed = [item for item in (findings.get("works") or [])
+                    if item.get("mention_type") != "passing"]
+        if analysed:
+            warns.append("formatting audit ran before worker findings; body-title "
+                         "check was skipped and must be rerun")
+    return warns
 def check_nonexistence(root, pid, summary, registry):
     """Every claimed nonexistent source needs a registry block and a findings entry."""
     errors = []
