@@ -80,7 +80,16 @@ Do not widen a restricted search. If the chapter's pages are missing from the ex
 
 `scope_status` checks whether the extraction reaches the cited page range: `adequate`, `partial`, `absent`, `unresolved`, or `not_required`. If it is `partial`, `absent` or `unresolved`, do not treat the uncovered pages as inspected; record the coverage gap and leave the affected claim Not Judged.
 
-If `provider_conflict` is non-empty, the catalogue record disagrees with the reference's form (for example, the student cites a chapter of a book the provider types as a monograph, or the cited page range differs from the provider's). Do **not** record that as a student Category A finding merely because the catalogue disagrees. Record a Category A reference-form finding only when the supplied copy or unambiguous publisher metadata shows the student's reference form is wrong. When the supplied copy confirms the student's form and the catalogue record is the outlier, put the catalogue conflict in Access/Note as a provider-metadata issue (no Category A finding). A chapter of an edited collection remains a chapter even if a provider types it as an article or monograph. A provider that omits editors is `chapter_unknown_authorship`, not proof that the book is single-authored.
+If `provider_conflict` is non-empty, the catalogue record disagrees with the reference's form (for example, the student cites a chapter of a book the provider types as a monograph, or the cited page range differs from the provider's). Decide by evidence tier, not by the mere existence of a conflict.
+
+- A supplied copy of the cited edition is the strongest evidence.
+- A publisher landing page, publisher-deposited DOI/Crossref record, ISBN record, or official table of contents can also establish an author, year, volume, page range, DOI or source-form error **when the edition is confirmed**.
+- A single library/aggregator catalogue record is not sufficient for a source-form or edition conflict. Record it in Access/Note as a provider-metadata issue, not a student Category A finding.
+- If a supplied copy confirms the student's form and only the catalogue is the outlier, no Category A finding.
+- If authoritative publisher/registry metadata contradicts the student and the edition is confirmed, record Category A even without a supplied copy, citing the record and its URL/identifier.
+- If the edition cannot be matched, or the copy does not cover the cited pages, record a coverage/edition limitation. Do not turn uncertainty into a finding or a pass.
+
+A chapter of an edited collection remains a chapter even if a provider types it as an article or monograph. A provider that omits editors is `chapter_unknown_authorship`, not proof that the book is single-authored.
 
 If the registry's `identity_status` is `nonexistent`, the task's `sources[R].nonexistence` block carries the evidence: copy its `state`, `confidence`, `routes` and `decisive_signals` into the `findings.nonexistent` entry. The pre-pass established a decisive contradiction or a complete negative search. If the status is `unlocated`, put it in `findings.unverifiable`, never `nonexistent`. `bibliographic_conflict` means the work exists with a wrong locator: record a citation conflict, not a nonexistent source. Do not re-derive or override these statuses.
 
