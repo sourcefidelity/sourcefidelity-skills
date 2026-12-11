@@ -1,5 +1,7 @@
 # Application-to-skill port review
 
+**Status:** Historical; retained for provenance, not current guidance. Current state is `docs/STATE.md` and current work is `docs/PLAN.md`.
+
 **Reviewed:** 29 November 2026
 **Application:** `sourcefidelity/sourcefidelity-api` at `06fa131` (21 October 2026); 242 service modules, about 106k lines.
 **Skills:** `sourcefidelity/sourcefidelity-skills-work` at `f4eb5b4`; 155 Python files, about 47k lines including tests.

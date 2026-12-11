@@ -27,6 +27,7 @@ REQUIRED = [
     "VERSION",
     "latest.json",
     "README.md",
+    "GLOSSARY.md",
 ]
 AUTHORITY_DOCS = ["docs/ARCHITECTURE.md", "docs/STATE.md", "docs/PLAN.md"]
 # Only the per-session instruction file is hard-capped: brevity is compliance
@@ -215,6 +216,25 @@ def main():
     workflow = read(".github/workflows/tests.yml")
     if "check_docs.py" not in workflow:
         errors.append(".github/workflows/tests.yml: does not run scripts/check_docs.py")
+
+    # Stale current-truth markers that survived the 2026-12 audit.
+    for path in ("docs/STATE.md", "docs/HANDOFF.md"):
+        text = docs.get(path, "")
+        for marker in ("735 tests", "735 pipeline", "429 pipeline", "b2e572c", "7548728"):
+            if marker in text:
+                errors.append(f"{path}: stale marker {marker!r}")
+    # Historical docs must say so.
+    for folder in ("docs/plans", "docs/reviews"):
+        for path in sorted((ROOT / folder).glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            if "**Status:**" not in text[:600]:
+                errors.append(f"{path.relative_to(ROOT)}: historical doc has no Status banner")
+    # Shared protocol paragraphs must stay in sync.
+    import subprocess
+    result = subprocess.run([sys.executable, str(ROOT / "scripts/check_protocol_sync.py")],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        errors.append("protocol sync failed: " + (result.stdout or result.stderr).strip())
 
     total_words = sum(word_count(text) for text in docs.values())
     print(f"docs: {len(REQUIRED)} files, {total_words} words, "
