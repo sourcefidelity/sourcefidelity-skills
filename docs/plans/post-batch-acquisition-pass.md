@@ -1,5 +1,7 @@
 # Post-batch acquisition and reappraisal pass
 
+**Status:** Historical; retained for provenance, not current guidance. Current state is `docs/STATE.md` and current work is `docs/PLAN.md`.
+
 **When:** after the batch run has finished (117/117 rendered, `batch_report.md` written) and the VPN can
 be turned on. The batch root is `source-use-reviews/batch-20261124-1122`.
 **Why:** the run was completed with the VPN off for stability, so VPN-only sources (OpenLibrary,

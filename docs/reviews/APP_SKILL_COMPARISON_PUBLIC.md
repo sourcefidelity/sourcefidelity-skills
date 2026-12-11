@@ -1,5 +1,7 @@
 # SourceFidelity application and skills comparison
 
+**Status:** Historical; retained for provenance, not current guidance. Current state is `docs/STATE.md` and current work is `docs/PLAN.md`.
+
 The [SourceFidelity application](https://github.com/sourcefidelity/sourcefidelity-api) and the skills address the same review problem in different environments. The skills use local Python helpers, portable files, and a human or host agent to assess what each source establishes. The application offers patterns the skills can adopt independently. This note records the findings, proposed improvements, and how to test them. The [development plan](../PLAN.md) tracks implementation status.
 
 ## Fixes already implemented on the development branch

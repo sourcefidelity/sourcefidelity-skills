@@ -5,6 +5,8 @@
 
 This is an audit and edit plan, not a rewrite. No review behavior is changed by these edits.
 
+**Resolution:** R176–R179 were implemented on 2026-12-11. This file remains as the historical audit record.
+
 ## Verification used
 
 ```text

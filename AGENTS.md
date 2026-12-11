@@ -16,8 +16,10 @@ Read the document that owns the question; do not reconstruct it from code or mem
 |---|---|---|
 | `docs/ARCHITECTURE.md` | System design: skill boundaries, data flow, invariants, verification, release, extension points | Before changing a component or proposing a competing mechanism |
 | `docs/STATE.md` | Current truth: version, branch, test counts, release and install status, verified results, limitations | At the start of substantial work |
-| `docs/HANDOFF.md` | Cross-harness continuation state: last day's changes, failures, uncommitted work and next steps | When switching harnesses, machines or agents |
-| `docs/PLAN.md` | Active work order, acceptance rules, superseded and deferred work | Before choosing what to do next |
+| `docs/HANDOFF.md` | Current cross-harness continuation state; historical handoffs are in `docs/archive/` | When switching harnesses, machines or agents |
+| `docs/PLAN.md` | Active work order and acceptance rules | Before choosing what to do next |
+| `docs/PLAN_ARCHIVE.md` | Completed plan history and evidence | When checking whether work was already done |
+| `docs/DOCS_AUDIT.md` | Documentation drift audit and edit plan | When reconciling docs or checking their staleness |
 | `REVIEW_PROTOCOL.md` in each skill | The method for that skill | Before a review or a protocol change |
 | `README.md` | User-facing installation and usage | Before changing user-visible behaviour |
 | `CHANGELOG.md`, `VERSION`, `latest.json` | Release identity and history | At a release |
@@ -42,7 +44,7 @@ Run the suites and helpers with any Python 3.12; the system `python3` on macOS i
 
 `pypdf` is the only dependency the tests need. PDF and DOCX extraction upgrades itself when the shared venv has PyMuPDF; otherwise it falls back to `pypdf` with less layout detail.
 
-GitHub has no direct route from this machine. `.git/config` carries `http.proxy = http://127.0.0.1:7890` for `fetch` and `push`; for any git work outside this repo, pass `-c http.proxy=http://127.0.0.1:7890`.
+GitHub access is intermittent: try a direct `fetch`/`push` first, then retry with the configured proxy at `http://127.0.0.1:7890` if the direct route fails. For git work outside this repo, pass the proxy explicitly when needed.
 
 ## Tests
 

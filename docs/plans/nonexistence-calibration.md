@@ -1,5 +1,7 @@
 # Nonexistence calibration — 25 Nov 2026
 
+**Status:** Historical; retained for provenance, not current guidance. Current state is `docs/STATE.md` and current work is `docs/PLAN.md`.
+
 **Purpose:** check the pre-pass against known fabricated sources and known real controls before
 enabling the flag by default.
 

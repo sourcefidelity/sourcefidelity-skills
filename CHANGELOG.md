@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+> Intermediate suite counts and batch totals in older Unreleased entries are historical snapshots. Current test count and status are in `docs/STATE.md`; current work is `docs/PLAN.md`.
+
 - **Body-title formatting audit ordering.** Formatting audit records whether the
   body-title pass ran against findings; validation warns on an early run.
   Skill/addendum require the pass after workers. Suite: 751 tests.

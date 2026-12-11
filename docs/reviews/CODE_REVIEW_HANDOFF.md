@@ -1,5 +1,7 @@
 # SourceFidelity code review handoff
 
+**Status:** Historical; retained for provenance, not current guidance. Current state is `docs/STATE.md` and current work is `docs/PLAN.md`.
+
 **Reviewed revision** `eac1a1cc965f1f184312f8aecd75c33b9abe4a1c` on `main`  
 **Scope** `sourcefidelity-review`, `sourcefidelity-batch`, and `sourcefidelity-reappraise`, including their workflow instructions, scripts, and offline tests  
 **Contents** Seven P1 findings, seven P2 findings, three optimization or maintenance recommendations, eight opportunities to reuse application code or designs, and seven review improvements drawn from unfinished application guidance
