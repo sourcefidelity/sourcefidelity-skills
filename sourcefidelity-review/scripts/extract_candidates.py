@@ -69,7 +69,13 @@ def blocks_for(path):
     suffix = path.lower().rsplit(".", 1)[-1]
     if suffix == "docx":
         import word_count
-        return word_count.docx_blocks(path), "docx"
+        blocks = word_count.docx_blocks(path)
+        notes = word_count.docx_notes(path)
+        if notes:
+            index = next((i for i, block in enumerate(blocks)
+                          if REF_HEAD_RE.match(str(block).strip())), len(blocks))
+            blocks = blocks[:index] + notes + blocks[index:]
+        return blocks, "docx"
     if suffix == "pdf":
         import word_count
         blocks, _ = word_count.pdf_blocks(path)
@@ -369,6 +375,72 @@ def clause_uncited(paragraphs, citations, limit=None):
             })
     return candidates
 
+def nonprose_coverage(path):
+    """R160: report which non-prose structures were scanned or skipped."""
+    result = {"scanned": [], "skipped": [], "counts": {}}
+    if not str(path).lower().endswith(".docx"):
+        result["skipped"].append({"structure": "non-DOCX source",
+                                  "reason": "only DOCX table/caption/footnote structures are audited"})
+        return result
+    import zipfile
+    from xml.etree import ElementTree as ET
+    W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    try:
+        with zipfile.ZipFile(path) as archive:
+            document = ET.fromstring(archive.read("word/document.xml"))
+            tables = len(list(document.iter(W + "tbl")))
+            captions = 0
+            quotes = 0
+            appendices = 0
+            textboxes = 0
+            for para in document.iter(W + "p"):
+                text = _text(para) if "_text" in globals() else "".join(
+                    node.text or "" for node in para.iter(W + "t"))
+                if re.match(r"^(?:Figure|Fig\.|Table|Chart|Exhibit)\s*\d", text.strip(), re.I):
+                    captions += 1
+                if re.search(r"\b(?:appendix|appendices)\b", text.strip(), re.I):
+                    appendices += 1
+                props = para.find(W + "pPr")
+                style = ""
+                if props is not None:
+                    node = props.find(W + "pStyle")
+                    style = (node.get(W + "val") or "") if node is not None else ""
+                if "quote" in style.casefold() or text.count("“") >= 1:
+                    quotes += 1
+            textboxes = len(list(document.iter(W + "txbxContent")))
+            footnotes = 0
+            endnotes = 0
+            for part, label in (("word/footnotes.xml", "footnotes"),
+                                ("word/endnotes.xml", "endnotes")):
+                try:
+                    root = ET.fromstring(archive.read(part))
+                except (KeyError, ET.ParseError):
+                    continue
+                records = [node for node in root
+                           if node.get(W + "id") not in ("-1", "0")]
+                if label == "footnotes":
+                    footnotes = len(records)
+                else:
+                    endnotes = len(records)
+    except (OSError, KeyError, ET.ParseError):
+        result["skipped"].append({"structure": "DOCX structures",
+                                  "reason": "DOCX could not be inspected"})
+        return result
+    scanned = [name for name, count in
+               (("tables", tables), ("table_notes", tables), ("captions", captions),
+                ("footnotes", footnotes), ("endnotes", endnotes),
+                ("block_quotations", quotes), ("appendices", appendices),
+                ("embedded_text", textboxes)) if count]
+    result["scanned"] = scanned
+    result["counts"] = {"tables": tables, "captions": captions, "footnotes": footnotes,
+                        "endnotes": endnotes, "block_quotations": quotes,
+                        "appendices": appendices, "embedded_text": textboxes}
+    if textboxes:
+        result["skipped"].append({"structure": "embedded text boxes",
+                                  "reason": "text-box content is not part of the paragraph scan"})
+    return result
+
+
 def build(path, paper_id):
     raw, kind = blocks_for(path)
     paragraphs = []
@@ -638,6 +710,7 @@ def build(path, paper_id):
         "year_mentions": year_mentions,
         "quotes": quotes,
         "uncited_candidates": uncited,
+        "nonprose_coverage": nonprose_coverage(path),
         "uncited_coverage": {
             "paragraphs": uncited_coverage,
             "totals": {

@@ -12688,5 +12688,49 @@ class QuotationAttributionTests(unittest.TestCase):
                             for row in data["uncited_candidates"]))
 
 
+
+class NonProseCoverageTests(unittest.TestCase):
+    """R160: tables, captions and footnotes enter the uncited inventory."""
+
+    def _docx(self, tmp):
+        w = dt.W[1:-1]
+        table = ('<w:tbl><w:tr><w:tc><w:p><w:r><w:t>The film earned $100 million at the worldwide box office in 2020.</w:t></w:r></w:p></w:tc></w:tr></w:tbl>')
+        body = (
+            '<w:document xmlns:w="' + w + '"><w:body>'
+            '<w:p><w:r><w:t>Figure 1: The film earned $200 million in 2021.</w:t></w:r></w:p>'
+            + table +
+            '<w:p><w:r><w:t>References</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>Smith, J. (2020). A work. Journal.</w:t></w:r></w:p>'
+            '</w:body></w:document>')
+        notes = ('<w:footnotes xmlns:w="' + w + '">'
+                 '<w:footnote w:id="1"><w:p><w:r><w:t>The film sold 3 million tickets in 2022.</w:t></w:r></w:p></w:footnote>'
+                 '</w:footnotes>')
+        path = os.path.join(tmp, "paper.docx")
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("word/document.xml", body)
+            archive.writestr("word/footnotes.xml", notes)
+        return path
+
+    def test_table_caption_and_footnote_are_scanned_as_u(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._docx(tmp)
+            data = ec.build(path, "P1")
+        coverage = data["nonprose_coverage"]
+        self.assertEqual(coverage["counts"]["tables"], 1)
+        self.assertGreaterEqual(coverage["counts"]["captions"], 1)
+        self.assertEqual(coverage["counts"]["footnotes"], 1)
+        self.assertIn("tables", coverage["scanned"])
+        self.assertIn("captions", coverage["scanned"])
+        self.assertIn("footnotes", coverage["scanned"])
+        texts = " ".join(row.get("text", "") for row in data["uncited_candidates"])
+        self.assertIn("$100 million", texts)
+        self.assertIn("$200 million", texts)
+        self.assertIn("3 million tickets", texts)
+
+    def test_non_docx_omission_is_visible(self):
+        coverage = ec.nonprose_coverage("/tmp/paper.pdf")
+        self.assertTrue(coverage["skipped"])
+
+
 if __name__ == "__main__":
     unittest.main()

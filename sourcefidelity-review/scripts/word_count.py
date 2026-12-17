@@ -126,6 +126,25 @@ def _blocks_from_container(container):
                 yield from _blocks_from_container(content)
 
 
+def docx_notes(path):
+    """Footnote and endnote paragraph texts from a DOCX."""
+    notes = []
+    with zipfile.ZipFile(path) as z:
+        for part in ("word/footnotes.xml", "word/endnotes.xml"):
+            try:
+                note_root = ET.fromstring(z.read(part))
+            except (KeyError, ET.ParseError):
+                continue
+            for note in note_root:
+                if note.get(W + "id") in ("-1", "0"):
+                    continue
+                for paragraph in note.iter(W + "p"):
+                    value = _text(paragraph)
+                    if value.strip():
+                        notes.append(value)
+    return notes
+
+
 def docx_blocks(path):
     with zipfile.ZipFile(path) as z:
         root = ET.fromstring(z.read("word/document.xml"))
