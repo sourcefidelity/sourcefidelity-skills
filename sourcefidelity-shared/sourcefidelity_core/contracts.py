@@ -412,7 +412,8 @@ def validate_summary_group(record):
     examples = record.get("examples", [])
     if not isinstance(examples, list):
         errors.append("summary group examples must be a list")
-    elif count is not None and isinstance(count, int) and count > 2 and len(examples) > 2:
+    elif (count is not None and isinstance(count, int) and count > 2
+          and len(examples) > 2 and not record.get("named_individually")):
         errors.append("summary group with more than two findings may show at most two examples")
     elif count is not None and isinstance(count, int) and count <= 2 and len(examples) > count:
         errors.append("summary group has more examples than findings")

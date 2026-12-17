@@ -114,6 +114,9 @@ from sourcefidelity_core import contracts as core_contracts  # noqa: E402
 from sourcefidelity_core import host_search as core_host_search  # noqa: E402
 from sourcefidelity_core import link_state as core_link_state  # noqa: E402
 from sourcefidelity_core import work_identity as core_work_identity  # noqa: E402
+from sourcefidelity_core import acquisition as core_acquisition  # noqa: E402
+from sourcefidelity_core import reference_verification as core_reference_verification  # noqa: E402
+from sourcefidelity_core import summary_builder as core_summary_builder  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -11076,6 +11079,138 @@ class IdentityLinkSearchContractTests(unittest.TestCase):
         record = core_host_search.evaluate_search(citation, results)
         self.assertEqual(record["state"], "match")
         self.assertTrue(core_host_search.is_complete(record))
+
+
+
+class ReferenceAcquisitionSummaryTests(unittest.TestCase):
+    """R202/R203/R204: verification state machine, acquisition policy and summary."""
+
+    def test_no_url_web_complete_negative_is_probable_not_confirmed(self):
+        record = {"kind": "web",
+                  "host_search": {"state": "no_match", "identity_gate": {"complete": True}},
+                  "archive_checked": True, "archive_found": False, "site_checked": True}
+        result = core_reference_verification.evaluate(record)
+        self.assertEqual(result["state"], "not_found_after_search")
+        self.assertEqual(result["confidence"], "probable")
+
+    def test_no_url_web_incomplete_is_search_incomplete(self):
+        result = core_reference_verification.evaluate({
+            "kind": "web", "host_search": {"state": "blocked",
+                                           "identity_gate": {"complete": False}}})
+        self.assertEqual(result["state"], "search_incomplete")
+
+    def test_no_doi_article_complete_negative_is_nonexistent(self):
+        result = core_reference_verification.evaluate({
+            "kind": "article", "title_checked": True, "journal_checked": True,
+            "contents_status": "vacant_gap", "host_search": {
+                "state": "no_match", "identity_gate": {"complete": True}}})
+        self.assertEqual(result["state"], "nonexistent_as_cited")
+        self.assertEqual(result["confidence"], "confirmed")
+
+    def test_article_incomplete_routes_stay_unverifiable(self):
+        result = core_reference_verification.evaluate({
+            "kind": "article", "title_checked": True, "journal_checked": True,
+            "contents_status": "vacant_gap", "routes_failed": ["crossref_timeout"],
+            "host_search": {"state": "no_match", "identity_gate": {"complete": True}}})
+        self.assertEqual(result["state"], "search_incomplete")
+
+    def test_doi_conflict_with_intended_work_is_citation_conflict(self):
+        result = core_reference_verification.evaluate({
+            "kind": "article", "doi_conflict": True, "intended_work_match": True})
+        self.assertEqual(result["state"], "citation_conflict")
+
+    def test_real_work_with_different_submitted_details_is_conflict(self):
+        result = core_reference_verification.evaluate({
+            "kind": "web", "actual_work": {"matched": True,
+                                           "submitted_details_match": False}})
+        self.assertEqual(result["state"], "citation_conflict")
+
+    def test_anachronistic_source_is_conflict_with_review(self):
+        result = core_reference_verification.evaluate({
+            "kind": "article", "date_feasibility": {"state": "anachronistic"}})
+        self.assertEqual(result["state"], "citation_conflict")
+        self.assertTrue(result["requires_review"])
+
+    def test_exact_identity_match_exists(self):
+        result = core_reference_verification.evaluate(
+            {"kind": "article", "identity_match": True})
+        self.assertEqual(result["state"], "exists")
+
+    def test_citation_eligibility_uses_cited_membership(self):
+        self.assertTrue(core_acquisition.citation_eligible(
+            {"source_key": "s1", "cited_occurrences": ["C1"]}))
+        self.assertFalse(core_acquisition.citation_eligible(
+            {"source_key": "s1", "cited_occurrences": []}))
+        self.assertFalse(core_acquisition.citation_eligible(
+            {"source_key": "s1", "reference_only": True}))
+
+    def test_transient_403_retries_then_moves_on(self):
+        source = {"source_key": "s1", "cited_occurrences": ["C1"]}
+        first = core_acquisition.coordinate(source, routes=[
+            {"route": "direct", "status": "failed", "http_status": 403, "attempts": 1},
+            {"route": "wayback", "status": "not_attempted"}])
+        self.assertEqual(first["state"], "retryable")
+        self.assertEqual(first["next_route"], "direct")
+        second = core_acquisition.coordinate(source, routes=[
+            {"route": "direct", "status": "failed", "http_status": 403, "attempts": 2},
+            {"route": "wayback", "status": "not_attempted"}])
+        self.assertEqual(second["next_route"], "wayback")
+
+    def test_permanent_404_does_not_retry(self):
+        source = {"source_key": "s1", "cited_occurrences": ["C1"]}
+        result = core_acquisition.coordinate(source, routes=[
+            {"route": "direct", "status": "failed", "http_status": 404, "attempts": 1},
+            {"route": "wayback", "status": "not_attempted"}])
+        self.assertEqual(result["next_route"], "wayback")
+        self.assertFalse(result["retry_after"])
+
+    def test_late_copy_requires_rebuild_only_when_cited(self):
+        result = core_acquisition.coordinate(
+            {"source_key": "s1", "cited_occurrences": ["C1"]},
+            routes=[{"route": "wayback", "status": "retrieved"}])
+        self.assertTrue(result["rebuild_required"])
+        uncited = core_acquisition.coordinate(
+            {"source_key": "s2", "cited_occurrences": []},
+            routes=[{"route": "wayback", "status": "retrieved"}])
+        self.assertFalse(uncited["rebuild_required"])
+
+    def test_summary_groups_large_and_small_normal_findings(self):
+        findings = [
+            {"category": "A", "issue_type": "reference-list formatting", "description": "missing hanging indents"},
+            {"category": "A", "issue_type": "reference-list formatting", "description": "malformed page fields"},
+            {"category": "A", "issue_type": "reference-list formatting", "description": "DOI resolves to another article"},
+            {"category": "B", "issue_type": "uncited factual claims", "description": "UK release-date comparison"},
+            {"category": "B", "issue_type": "uncited factual claims", "description": "BBC audience loyalty"},
+        ]
+        summary = core_summary_builder.build_summary(findings)
+        self.assertEqual(summary["counts"], {"A": 3, "B": 2})
+        groups = {(g["category"], g["issue_type"]): g for g in summary["groups"]}
+        self.assertEqual(len(groups[("A", "reference-list formatting")]["examples"]), 2)
+        self.assertEqual(len(groups[("B", "uncited factual claims")]["examples"]), 2)
+        self.assertEqual(core_summary_builder.validate_summary(summary), [])
+        self.assertIn("e.g.", summary["rendered"])
+
+    def test_summary_safety_findings_are_named_individually(self):
+        findings = [
+            {"category": "B", "issue_type": "nonexistent references", "description": "cited Johnson article does not exist"},
+            {"category": "B", "issue_type": "nonexistent references", "description": "cited Scott article does not exist"},
+            {"category": "B", "issue_type": "nonexistent references", "description": "cited Denison article does not exist"},
+        ]
+        summary = core_summary_builder.build_summary(findings)
+        group = summary["groups"][0]
+        self.assertTrue(group["named_individually"])
+        self.assertEqual(group["count"], 3)
+        self.assertEqual(len(group["examples"]), 3)
+        self.assertEqual(core_summary_builder.validate_summary(summary), [])
+
+    def test_summary_deduplicates_and_strips_ids(self):
+        findings = [
+            {"category": "A", "issue_type": "body-title formatting", "description": "R8 film title set roman", "dedup_key": "d1"},
+            {"category": "A", "issue_type": "body-title formatting", "description": "duplicate", "dedup_key": "d1"},
+        ]
+        summary = core_summary_builder.build_summary(findings)
+        self.assertEqual(summary["counts"]["A"], 1)
+        self.assertNotIn("R8", summary["rendered"])
 
 
 if __name__ == "__main__":
