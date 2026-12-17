@@ -31,6 +31,7 @@ from sourcefidelity_core import prior_claims  # noqa: E402
 from sourcefidelity_core import fabrication  # noqa: E402
 from sourcefidelity_core import reference_correspondence  # noqa: E402
 from sourcefidelity_core import uncited_claims  # noqa: E402
+from sourcefidelity_core import chronology  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -893,6 +894,7 @@ def main():
     correspondence = reference_correspondence.audit(findings, inventory, task)
     findings = reference_correspondence.apply_to_findings(findings, correspondence)
     findings = uncited_claims.annotate_findings(findings)
+    findings, _chronology_changes = chronology.annotate_findings(findings, registry_early)
     validate(findings, inventory, task)
     if args.inventory:
         reconcile(findings, inventory)

@@ -122,6 +122,7 @@ from sourcefidelity_core import continuation as core_continuation  # noqa: E402
 from sourcefidelity_core import fabrication as core_fabrication  # noqa: E402
 from sourcefidelity_core import reference_correspondence as core_reference_correspondence  # noqa: E402
 from sourcefidelity_core import uncited_claims as core_uncited_claims  # noqa: E402
+from sourcefidelity_core import chronology as core_chronology  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12112,6 +12113,52 @@ class OpenSourceAcquisitionTests(unittest.TestCase):
         self.assertFalse(fos.citation_eligible({"cited_r_ids": [], "citation_count": 4}))
         self.assertTrue(fos.citation_eligible({"cited_occurrences": ["C1"]}))
         self.assertFalse(fos.citation_eligible({"cited_occurrences": []}))
+
+
+
+class ChronologyFeasibilityTests(unittest.TestCase):
+    """R190: event-specific citations cannot predate their event."""
+
+    def test_source_predating_event_is_anachronistic(self):
+        result = core_chronology.classify(
+            "The Saw X (2023) campaign used the trap imagery.", [2010])
+        self.assertEqual(result["state"], "anachronistic_citation")
+        self.assertEqual(result["event_year"], 2023)
+
+    def test_general_theoretical_claim_is_not_flagged(self):
+        result = core_chronology.classify(
+            "Chalaby argues that media globalization follows a pattern.", [2022])
+        self.assertEqual(result["state"], "not_event_specific")
+
+    def test_same_year_and_missing_dates_are_unresolved(self):
+        self.assertEqual(core_chronology.classify(
+            "The 2023 campaign launched in May.", [2023])["state"], "unresolved")
+        self.assertEqual(core_chronology.classify(
+            "The campaign launched later.", [2010])["state"], "unresolved")
+
+    def test_annotation_propagates_anachronism_as_b(self):
+        findings = {
+            "references": [{"id": "R1", "source_key": "k",
+                            "verbatim": "Gray, A. (2010). Work."}],
+            "occurrences": [{"id": "C1", "statement": "The Saw X (2023) campaign used the trap imagery.",
+                             "judgment": "Supports", "cited_r_ids": ["R1"],
+                             "sources": []}],
+            "misrepresented": [], "summary": {}}
+        registry = {"works": {"k": {"identity": {"year": "2010"}}}}
+        updated, changes = core_chronology.annotate_findings(findings, registry)
+        occ = updated["occurrences"][0]
+        self.assertEqual(occ["chronology"]["state"], "anachronistic_citation")
+        self.assertEqual(occ["judgment"], "Not Supported")
+        self.assertEqual(occ["prior_judgment"], "Supports")
+        self.assertIn("B", occ["summary_category"])
+        self.assertIn("anachronistic citation", occ["academic_practice"])
+        self.assertEqual(updated["misrepresented"][0]["r_id"], "R1")
+        self.assertTrue(changes)
+
+        paper = {"paper_id": "P1", "path": "p.docx",
+                 "word_counts": {"total": 10, "text": 8, "references": 2}}
+        summary = rr.render_summary(paper, updated, rr.counts(updated), {}, {}, "/tmp")
+        self.assertEqual(len(summary["misrepresented_sources"]), 1)
 
 
 if __name__ == "__main__":
