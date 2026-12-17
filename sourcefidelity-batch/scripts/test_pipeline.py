@@ -12062,5 +12062,57 @@ class ClaimCoverageTests(unittest.TestCase):
         self.assertEqual(summary["uncited_status_counts"]["source_required"], 1)
 
 
+
+class OpenSourceAcquisitionTests(unittest.TestCase):
+    """R191/R192: DOI URLs, MDPI mirrors and cited-occurrence eligibility."""
+
+    def test_doi_url_normalizes_to_doi(self):
+        self.assertEqual(
+            fos.identity_of({"identity": {"url": "https://doi.org/10.3390/arts9040102"}})["doi"],
+            "10.3390/arts9040102")
+
+    def test_doi_url_routes_to_openalex_by_doi(self):
+        record = {"identity": {"title": "A Work",
+                               "url": "https://doi.org/10.3390/arts9040102"}}
+        with mock.patch.object(fos.resolve_dois, "resolve_copy", return_value={}), \
+                mock.patch.object(fos.providers, "openalex_by_doi",
+                                  return_value={"access_url": "https://example.org/x.pdf"}) as by_doi, \
+                mock.patch.object(fos.providers, "openalex_search") as by_title, \
+                mock.patch.object(fos, "try_text", return_value={
+                    "access_url": "https://example.org/x.pdf",
+                    "classification": "full_text", "text": "article body " * 400}):
+            result = fos.resolve(record)
+        self.assertEqual(result["classification"], "full_text")
+        by_doi.assert_called_once_with("10.3390/arts9040102")
+        by_title.assert_not_called()
+
+    def test_mdpi_mirror_is_used_when_openalex_is_empty(self):
+        record = {"identity": {"title": "A Work",
+                               "url": "https://doi.org/10.3390/arts9040102"}}
+        with mock.patch.object(fos.resolve_dois, "resolve_copy", return_value={}), \
+                mock.patch.object(fos.providers, "openalex_by_doi", return_value={}), \
+                mock.patch.object(fos.providers, "openalex_search", return_value={}), \
+                mock.patch.object(fos.providers, "europepmc_by_doi", return_value={}), \
+                mock.patch.object(fos.providers, "crossref_pdf_links", return_value=[]), \
+                mock.patch.object(fos.providers, "ia_search", return_value={}), \
+                mock.patch.object(fos.providers, "gallica_search", return_value={}), \
+                mock.patch.object(fos.providers, "lantern_search", return_value={}), \
+                mock.patch.object(fos, "try_text", return_value={"limitation": "blocked"}), \
+                mock.patch.object(fos, "try_landing", return_value=([], {})), \
+                mock.patch.object(fos, "try_pdf", return_value={
+                    "access_url": "https://mdpi-res.com/x.pdf",
+                    "classification": "full_text", "text": "article body " * 400}) as pdf:
+            result = fos.resolve(record)
+        self.assertEqual(result["classification"], "full_text")
+        self.assertTrue(pdf.called)
+        self.assertIn("mdpi-res.com", pdf.call_args[0][1])
+
+    def test_citation_eligibility_uses_cited_membership(self):
+        self.assertTrue(fos.citation_eligible({"cited_r_ids": ["R1"], "citation_count": 0}))
+        self.assertFalse(fos.citation_eligible({"cited_r_ids": [], "citation_count": 4}))
+        self.assertTrue(fos.citation_eligible({"cited_occurrences": ["C1"]}))
+        self.assertFalse(fos.citation_eligible({"cited_occurrences": []}))
+
+
 if __name__ == "__main__":
     unittest.main()

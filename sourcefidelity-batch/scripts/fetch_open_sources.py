@@ -36,6 +36,7 @@ if SHARED not in sys.path:
     sys.path.insert(0, SHARED)
 import resolve_dois  # noqa: E402
 from sourcefidelity_core import acquisition as core_acquisition  # noqa: E402
+from sourcefidelity_core.work_identity import normal_doi  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -63,14 +64,33 @@ def registry_works(root):
     return load(os.path.join(root, "source_registry.json"), {}).get("works", {})
 
 
+def citation_eligible(record, key="", allowlist=None):
+    """R192: cited occurrence membership decides OA eligibility."""
+    if allowlist and key in allowlist:
+        return True
+    if "cited_occurrences" in record:
+        return bool(record.get("cited_occurrences"))
+    if "cited_r_ids" in record:
+        return bool(record.get("cited_r_ids"))
+    if "citation_count" in record:
+        return int(record.get("citation_count") or 0) > 0
+    return True  # legacy records without membership data stay eligible
+
+
 def identity_of(record):
     ident = record.get("identity") or {}
+    raw_doi = str(ident.get("doi") or "")
+    doi = normal_doi(raw_doi)
+    if not doi and raw_doi.strip().startswith("10."):
+        doi = raw_doi.strip()
+    if not doi:
+        doi = normal_doi(ident.get("url") or "")
     return {
         "title": ident.get("title") or ident.get("container_title") or "",
         "author": ident.get("author") or "",
         "year": ident.get("year") or "",
         "url": ident.get("url") or "",
-        "doi": ident.get("doi") or "",
+        "doi": doi,
     }
 
 
@@ -218,6 +238,13 @@ def resolve(record):
             urls.append(("openalex_location", location["pdf_url"], "pdf"))
         if location.get("landing_page_url"):
             urls.append(("openalex_location", location["landing_page_url"], "landing"))
+    if ident.get("url") and not re.search(r"doi\.org|^doi:", ident["url"], re.I):
+        url = ident["url"]
+        kind = "pdf" if re.search(r"\.pdf(?:[?#]|$)", url, re.I) else "landing"
+        urls.append(("submitted_url", url, kind))
+    if ident.get("doi", "").startswith("10.3390") and hasattr(resolve_dois, "_mdpi_file_server_urls"):
+        for url in resolve_dois._mdpi_file_server_urls(ident["doi"]):
+            urls.append(("mdpi_file_server", url, "pdf"))
     if ident.get("doi"):
         epmc = providers.europepmc_by_doi(ident["doi"])
         if epmc.get("access_url"):
@@ -299,8 +326,7 @@ def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
     for key, record in works.items():
         if only and key not in only:
             continue
-        if ("citation_count" in record and not int(record.get("citation_count") or 0)
-                and key not in allowlist):
+        if not citation_eligible(record, key, allowlist):
             uncited += 1
             continue
         if (record.get("selected_representation") or record.get("supplied_file")
