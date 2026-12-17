@@ -12,6 +12,7 @@ import hashlib
 import re
 
 from . import script_detect, segmentation
+from . import cross_language
 
 VERSION = "uncited-screen-v1"
 MAX_U = 20
@@ -64,9 +65,15 @@ def source_like(candidate):
         return False
     text = str(candidate.get("text") or "")
     signals = set(candidate.get("signals") or [])
-    if "quote" in signals and len(text.split()) >= 6:
+    language = script_detect.detect(text).get("language", "unknown")
+    if language in ("zh", "ja", "ko", "cyrillic", "arabic", "hebrew",
+                    "devanagari", "thai"):
+        length = len("".join(text.split()))
+    else:
+        length = len(text.split())
+    if "quote" in signals and length >= 6:
         return True
-    return bool(signals & {"fact", "name", "claim"}) and len(text.split()) >= 8
+    return bool(signals & {"fact", "name", "claim"}) and length >= 8
 
 
 def _identity(record):
@@ -158,6 +165,15 @@ def _cited_match(text, record, abstracts=None, extraction=None):
     extraction = _extraction_text(record) if extraction is None else extraction
     identity = _identity(record)
     key = record.get("source_key") or ""
+    lang = cross_language.annotate(text, extraction)
+    language_fields = {field: lang.get(field) for field in
+                       ("claim_language", "source_language", "same_language",
+                        "translation_limitation")}
+    if extraction and not lang.get("same_language"):
+        return {"confidence": "low", "reasons": [], "status": "cross_language_unverified",
+                "reuse_status": "cross_language_unverified",
+                "r_id": identity.get("r_id") or "", "source_key": key,
+                "evidence": {}, "score": 0.0, **language_fields}
     if not extraction:
         abstract = _abstract(abstracts or {}, key)
         status = "abstract_only" if abstract.get("text") else "text_unavailable"
@@ -207,6 +223,7 @@ def _cited_match(text, record, abstracts=None, extraction=None):
         reuse_status = "no_match"
     return {"confidence": confidence,
             "reuse_status": reuse_status,
+            **language_fields,
             "reasons": (["exact_phrase"] if exact else []) +
                        (["distinctive_overlap"] if anchor and not exact else []),
             "status": "full_text_matched" if confidence in ("high", "medium") else "no_match",
@@ -329,6 +346,11 @@ def screen(candidates, works, abstracts=None, *, citations=None,
             "label": label,
             "reuse_status": (matched_cited[0].get("reuse_status", "")
                              if matched_cited else "no_match"),
+            "claim_language": cross_language.language_of(candidate.get("text", ""))["language"],
+            "source_language": (matched_cited[0].get("source_language", "")
+                                if matched_cited else ""),
+            "translation_limitation": (matched_cited[0].get("translation_limitation", "")
+                                       if matched_cited else ""),
         })
         if cited_status == "ambiguous_cited_match":
             model_review.append({

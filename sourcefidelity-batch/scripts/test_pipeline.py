@@ -128,6 +128,7 @@ from sourcefidelity_core import title_scope as core_title_scope  # noqa: E402
 from sourcefidelity_core import multi_source as core_multi_source  # noqa: E402
 from sourcefidelity_core import findings_schema as core_findings_schema  # noqa: E402
 from sourcefidelity_core import evaluative as core_evaluative  # noqa: E402
+from sourcefidelity_core import cross_language as core_cross_language  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12778,6 +12779,54 @@ class EvaluativeAuditTests(unittest.TestCase):
         findings = core_evaluative.audit_findings(findings)
         self.assertEqual(findings["evaluative_audit"]["entries"][0]["disposition"],
                          "uncited_factual_claim")
+
+
+
+class CrossLanguageTests(unittest.TestCase):
+    """R166: CJK matching, translation limitations and no false merges."""
+
+    def test_same_language_cjk_match_preserves_original_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            text = "政府限制游戏内容并要求出版商提交游戏。"
+            path = os.path.join(tmp, "source.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+            record = {"source_key": "zh", "extraction": path,
+                      "identity": {"r_id": "R1", "title": "A work"}}
+            result = core_uncited._cited_match(text, record)
+        self.assertEqual(result["status"], "full_text_matched")
+        self.assertEqual(result["claim_language"], "zh")
+        self.assertEqual(result["source_language"], "zh")
+        self.assertIn("政府", result["evidence"]["text"])
+
+    def test_cross_language_without_translation_is_unverified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "source.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("The government restricts game content and requires publishers.\n")
+            record = {"source_key": "en", "extraction": path,
+                      "identity": {"r_id": "R1"}}
+            result = core_uncited._cited_match("政府限制游戏内容", record)
+        self.assertEqual(result["status"], "cross_language_unverified")
+        self.assertEqual(result["reuse_status"], "cross_language_unverified")
+        self.assertEqual(result["evidence"], {})
+
+    def test_translation_matches_but_records_limitation_and_original_evidence(self):
+        source = "政府限制游戏内容并要求出版商提交游戏。"
+        result = core_cross_language.match(
+            "The government restricts game content", source,
+            translated_claim="政府限制游戏内容")
+        self.assertEqual(result["state"], "covered")
+        self.assertTrue(result["translation_used"])
+        self.assertIn("translation", result["translation_limitation"])
+        self.assertTrue(result["original_evidence"])
+        self.assertIn("政府", result["original_evidence"][0])
+
+    def test_screen_entry_records_languages(self):
+        candidate = [{"id": "U1", "paragraph_id": "P1", "outcome": "uncited",
+                      "text": "政府限制游戏内容", "signals": ["fact"]}]
+        screen = core_uncited.screen(candidate, {})
+        self.assertEqual(screen["entries"][0]["claim_language"], "zh")
 
 
 if __name__ == "__main__":
