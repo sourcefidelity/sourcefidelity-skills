@@ -46,6 +46,7 @@ import text_overlap as overlap  # noqa: E402
 import confirm_nonexistence as cn  # noqa: E402
 import batch_paths as bp  # noqa: E402
 import bootstrap_inventory as bi  # noqa: E402
+import audit_source_binding as absb  # noqa: E402
 import batch_status as bs  # noqa: E402
 import checkpoint as cp  # noqa: E402
 import batch_report as br  # noqa: E402
@@ -129,6 +130,7 @@ from sourcefidelity_core import multi_source as core_multi_source  # noqa: E402
 from sourcefidelity_core import findings_schema as core_findings_schema  # noqa: E402
 from sourcefidelity_core import evaluative as core_evaluative  # noqa: E402
 from sourcefidelity_core import cross_language as core_cross_language  # noqa: E402
+from sourcefidelity_core import source_binding as core_source_binding  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12827,6 +12829,58 @@ class CrossLanguageTests(unittest.TestCase):
                       "text": "政府限制游戏内容", "signals": ["fact"]}]
         screen = core_uncited.screen(candidate, {})
         self.assertEqual(screen["entries"][0]["claim_language"], "zh")
+
+
+
+class SourceBindingAuditTests(unittest.TestCase):
+    """R138/R139: detect supplied equivalent copies before workers run."""
+
+    def test_missed_supplied_copy_is_reported(self):
+        task = {"sources": {"R1": {
+            "source_key": "key-a",
+            "identity": {"title": "A Work", "author": "Smith, J.", "year": "2020"},
+            "extraction": ""}}}
+        registry = {"works": {"key-b": {
+            "identity": {"title": "A Work", "author": "Smith, J.", "year": "2020"},
+            "extraction": "/tmp/a.txt", "source_object_key": "key-b"}}}
+        missed = core_source_binding.audit_task(task, registry)
+        self.assertEqual(len(missed), 1)
+        self.assertEqual(missed[0]["candidate_key"], "key-b")
+        self.assertEqual(missed[0]["reason"], "missed_supplied_copy")
+
+    def test_task_with_copy_is_not_missed(self):
+        task = {"sources": {"R1": {
+            "source_key": "key-a", "extraction": "/tmp/a.txt",
+            "identity": {"title": "A Work", "author": "Smith", "year": "2020"}}}}
+        registry = {"works": {"key-b": {
+            "identity": {"title": "A Work", "author": "Smith", "year": "2020"},
+            "extraction": "/tmp/b.txt"}}}
+        self.assertEqual(core_source_binding.audit_task(task, registry), [])
+
+    def test_different_work_is_not_missed(self):
+        task = {"sources": {"R1": {
+            "source_key": "key-a", "identity": {"title": "A Work", "author": "Smith", "year": "2020"}}}}
+        registry = {"works": {"key-b": {
+            "identity": {"title": "Different Work", "author": "Jones", "year": "2018"},
+            "extraction": "/tmp/b.txt"}}}
+        self.assertEqual(core_source_binding.audit_task(task, registry), [])
+
+    def test_cli_writes_report_and_fails_on_missed_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (work / "task.json").write_text(json.dumps({"sources": {"R1": {
+                "source_key": "key-a", "identity": {"title": "A Work", "author": "Smith", "year": "2020"},
+                "extraction": ""}}}), encoding="utf-8")
+            (root / "source_registry.json").write_text(json.dumps({"works": {"key-b": {
+                "identity": {"title": "A Work", "author": "Smith", "year": "2020"},
+                "extraction": "/tmp/b.txt"}}}), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = absb.main(["--batch", tmp])
+            report = json.loads((root / "_work" / "source-binding-audit.json").read_text(encoding="utf-8"))
+        self.assertEqual(code, 1)
+        self.assertEqual(report["missed"], 1)
 
 
 if __name__ == "__main__":
