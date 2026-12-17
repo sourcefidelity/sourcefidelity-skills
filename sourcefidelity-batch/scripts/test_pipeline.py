@@ -108,6 +108,9 @@ from sourcefidelity_core import acquired as core_acquired  # noqa: E402
 from sourcefidelity_core import assessment as core_assessment  # noqa: E402
 from sourcefidelity_core import claim_assessment as core_claim  # noqa: E402
 from sourcefidelity_core import recovery as core_recovery  # noqa: E402
+from sourcefidelity_core import citation_scope as core_citation_scope  # noqa: E402
+from sourcefidelity_core import claim_index as core_claim_index  # noqa: E402
+from sourcefidelity_core import contracts as core_contracts  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -10850,6 +10853,114 @@ class WorksMentionTests(unittest.TestCase):
                      "works": [{"id": "W1", "mention_type": "passing", "category": "A"}]}
         result = vi.validate(candidate, inventory, strict=True)
         self.assertTrue(any("passing mention cannot carry" in e for e in result["errors"]))
+
+
+
+class IntegrationContractTests(unittest.TestCase):
+    """R201/R181/R182: shared records, citation scope and claim index."""
+
+    def test_contract_round_trip_and_validation(self):
+        scope = core_contracts.CitationScope(
+            scope_id="P1-S1-C1", paragraph_id="P1", sentence_span=(0, 40),
+            clause_span=(0, 40), citations=[{"id": "X1"}],
+            direction="u_to_following_citation").as_dict()
+        self.assertEqual(core_contracts.validate_contract("citation_scope", scope), [])
+
+        claim = core_contracts.ClaimRecord(
+            claim_id="U1", text="The film earned $100 million.",
+            status="uncited_factual_claim", entity="film", predicate="earned",
+            value="$100 million", source_keys=["A"]).as_dict()
+        self.assertEqual(core_contracts.validate_contract("claim", claim), [])
+
+        self.assertIn("unknown direction", core_contracts.validate_contract(
+            "citation_scope", {**scope, "direction": "sideways"})[0])
+        self.assertIn("unknown status", core_contracts.validate_contract(
+            "claim", {**claim, "status": "maybe"})[0])
+
+    def test_summary_group_rule_enforces_examples_and_no_ids(self):
+        valid = core_contracts.SummaryGroup(
+            category="B", issue_type="uncited factual claims", count=5,
+            examples=["UK release-date comparisons", "BBC audience loyalty"]).as_dict()
+        self.assertEqual(core_contracts.validate_contract("summary_group", valid), [])
+
+        too_many = core_contracts.SummaryGroup(
+            category="B", issue_type="uncited factual claims", count=5,
+            examples=["one", "two", "three"]).as_dict()
+        self.assertTrue(any("at most two examples" in e for e in
+                            core_contracts.validate_contract("summary_group", too_many)))
+
+        id_examples = core_contracts.SummaryGroup(
+            category="A", issue_type="reference formatting", count=3,
+            examples=["C1 missing italics", "R2 hanging indent"]).as_dict()
+        self.assertTrue(any("not C/R/U/H ids" in e for e in
+                            core_contracts.validate_contract("summary_group", id_examples)))
+
+    def test_single_final_citation_scopes_sentence(self):
+        text = "The film earned $100 million (A, 2020)."
+        result = core_citation_scope.build_scopes(text, [{"id": "X1", "marker": "(A, 2020)"}])
+        self.assertEqual(result["schema"], "citation-scope-v1")
+        self.assertEqual(len(result["scopes"]), 1)
+        self.assertEqual([c["id"] for c in result["scopes"][0]["citations"]], ["X1"])
+
+    def test_independent_clauses_stay_separate(self):
+        text = "The film earned $100 million (A, 2020); the sequel earned $200 million."
+        result = core_citation_scope.build_scopes(text, [{"id": "X1", "marker": "(A, 2020)"}])
+        first, second = result["scopes"]
+        self.assertEqual([c["id"] for c in first["citations"]], ["X1"])
+        self.assertEqual(second["citations"], [])
+        self.assertEqual(second["direction"], "unresolved")
+
+    def test_two_citations_in_one_sentence_are_one_occurrence_scope(self):
+        text = "The film earned $100 million (A, 2020); the sequel earned $200 million (B, 2021)."
+        result = core_citation_scope.build_scopes(text, [
+            {"id": "X1", "marker": "(A, 2020)"},
+            {"id": "X2", "marker": "(B, 2021)"}])
+        self.assertEqual(len(result["scopes"]), 2)
+        self.assertEqual([c["id"] for c in result["scopes"][0]["citations"]], ["X1"])
+        self.assertEqual([c["id"] for c in result["scopes"][1]["citations"]], ["X2"])
+
+    def test_preceding_citation_can_reach_anaphoric_next_sentence(self):
+        text = "The film earned $100 million (A, 2020). This success continued in 2021."
+        result = core_citation_scope.build_scopes(text, [{"id": "X1", "marker": "(A, 2020)"}])
+        cited = [s for s in result["scopes"] if s["citations"]]
+        self.assertEqual(len(cited), 2)
+        self.assertEqual(cited[1]["direction"], "preceding_citation_to_u")
+        self.assertEqual([c["id"] for c in cited[1]["citations"]], ["X1"])
+
+    def test_claim_index_clusters_repetitions_and_separates_values(self):
+        first = {"claim_id": "U1", "text": "The film earned $100 million.",
+                 "entity": "film", "predicate": "earned", "value": "$100 million",
+                 "date": "2020", "source_keys": ["A"], "locator": "P1"}
+        repeat = {"claim_id": "U2", "text": "The movie made $100m.",
+                  "entity": "film", "predicate": "earned", "value": "$100 million",
+                  "date": "2020", "source_keys": ["A"], "locator": "P2"}
+        different = {"claim_id": "U3", "text": "The film earned $200 million.",
+                     "entity": "film", "predicate": "earned", "value": "$200 million",
+                     "date": "2020", "source_keys": ["A"]}
+        index = core_claim_index.build_claim_index([first, repeat, different])
+        self.assertEqual(index["claims"], 3)
+        self.assertEqual(index["clusters"], 2)
+        entry = core_claim_index.find_matches(first, index)[0]
+        self.assertEqual(entry["primary_id"], "U1")
+        self.assertEqual(entry["duplicates"], ["U2"])
+        self.assertEqual(entry["locators"], ["P1", "P2"])
+        self.assertEqual(len(core_claim_index.find_matches(different, index)), 1)
+
+    def test_low_confidence_claim_does_not_match_prior(self):
+        first = {"claim_id": "U1", "entity": "film", "predicate": "earned",
+                 "value": "$100 million", "source_keys": ["A"]}
+        low = {"claim_id": "U2", "entity": "film", "predicate": "earned",
+               "value": "$100 million", "source_keys": ["A"], "confidence": 0.2}
+        index = core_claim_index.build_claim_index([first])
+        self.assertEqual(core_claim_index.find_matches(low, index), [])
+
+    def test_claim_negative_polarity_is_distinct(self):
+        positive = {"claim_id": "U1", "entity": "film", "predicate": "contains",
+                    "value": "scene", "polarity": "positive"}
+        negative = {"claim_id": "U2", "entity": "film", "predicate": "contains",
+                    "value": "scene", "polarity": "negative"}
+        self.assertNotEqual(core_claim_index.claim_key(positive),
+                            core_claim_index.claim_key(negative))
 
 
 if __name__ == "__main__":
