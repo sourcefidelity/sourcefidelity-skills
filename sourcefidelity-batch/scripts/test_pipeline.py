@@ -2099,6 +2099,35 @@ class PageMapOffsetTests(unittest.TestCase):
         self.assertEqual([page["printed"] for page in out], ["", "", "", ""])
         self.assertTrue(all(page["folio_rejected"] for page in out))
 
+    def test_unreliable_page_map_searches_whole_extraction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            extraction = Path(tmp) / "text.txt"
+            extraction.write_text(
+                "=== PDF p1 | printed p— | native | conf 1.0 ===\n"
+                "Independent evidence documents this effect.\n", encoding="utf-8")
+            source = {"extraction": str(extraction), "page_range": [41, 66],
+                      "restrict_pages": True, "page_map_status": "unreliable",
+                      "work_kind": "article"}
+            hits, status = mt.source_windows(
+                tmp, "R1", source, ["independent evidence"], 200, 1, {})
+            self.assertTrue(hits)
+            self.assertTrue(status.get("page_map_unreliable"))
+            self.assertIn("whole extraction", status.get("limitation", ""))
+            restricted = {**source, "page_map_status": "ok"}
+            hits2, _status2 = mt.source_windows(
+                tmp, "R1", restricted, ["independent evidence"], 200, 1, {})
+            self.assertFalse(hits2)
+
+    def test_attach_page_map_status_reads_extraction_meta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            extraction = Path(tmp) / "text.txt"
+            extraction.write_text("text\n", encoding="utf-8")
+            (Path(tmp) / "meta.json").write_text(json.dumps(
+                {"page_map_status": "unreliable"}), encoding="utf-8")
+            source = {"extraction": str(extraction)}
+            mt.attach_page_map_status(source)
+            self.assertEqual(source["page_map_status"], "unreliable")
+
     def test_consistent_folios_remain_observed(self):
         pages = [self._page(n, n + 40) for n in range(1, 5)]
         validation = page_map.folio_validation(pages)

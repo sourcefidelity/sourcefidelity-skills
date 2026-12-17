@@ -786,6 +786,21 @@ def clear_mismatched_extraction(source):
     return False
 
 
+def attach_page_map_status(source):
+    """Record unreliable-page-map status from the extraction meta (R195)."""
+    path = source.get("extraction") or ""
+    if not path:
+        return
+    try:
+        with open(os.path.join(os.path.dirname(path), "meta.json"),
+                  encoding="utf-8") as handle:
+            meta = json.load(handle)
+    except (OSError, ValueError):
+        return
+    if meta.get("page_map_status"):
+        source["page_map_status"] = meta.get("page_map_status")
+
+
 def source_windows(root, rid, source, phrases, width, limit, cache,
                    quotes=None, locator="", citation=None):
     """Prepare windows and coverage for exactly one cited reference."""
@@ -794,6 +809,10 @@ def source_windows(root, rid, source, phrases, width, limit, cache,
     page_range = source.get("page_range") if source.get("restrict_pages") else None
     status = {"r_id": rid, "page_range": page_range or [], "locator": locator,
               "locator_members": []}
+    if source.get("page_map_status") == "unreliable":
+        page_range = None
+        status["page_map_unreliable"] = True
+        status["limitation"] = "page map unreliable; searched whole extraction"
     hits = []
     if path and os.path.exists(path):
         if citation is not None:
@@ -956,6 +975,7 @@ def main():
             "extraction": obj.get("extraction") or rec.get("extraction", ""),
             "extraction_sha256": file_sha256(obj.get("extraction") or rec.get("extraction", "")),
             "page_map": obj.get("page_map", rec.get("page_map", {})),
+            "page_map_status": obj.get("page_map_status", rec.get("page_map_status", "")),
             "extraction_version": obj.get("extraction_version",
                                           rec.get("extraction_version", "")),
             "extraction_options": obj.get("extraction_options",
@@ -970,6 +990,7 @@ def main():
 
     for source in sources.values():
         clear_mismatched_extraction(source)
+        attach_page_map_status(source)
     attach_open_sources(root, sources)
     attach_web_sources(root, sources)
     windows_by_c = {}
