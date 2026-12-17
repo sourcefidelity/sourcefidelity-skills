@@ -300,9 +300,20 @@ def main():
             page.update({"folio": folio, "folio_kind": kind, "folio_value": value})
 
     offset = page_map.infer_offset(pages)
-    reliable = offset["arabic_offset"] is not None and offset["coverage"] >= 0.8
+    validation = page_map.folio_validation(pages)
+    unreliable = validation["status"] == "unreliable"
+    reliable = (offset["arabic_offset"] is not None and offset["coverage"] >= 0.8
+                and not unreliable)
+    inferred = bool(offset.get("corroborated")) and offset.get("arabic_offset") is not None
     for page in pages:
-        if reliable:
+        page["folio_rejected"] = unreliable
+        if unreliable:
+            if inferred:
+                candidate = page["pdf_page"] - offset["arabic_offset"]
+                page["printed"] = str(candidate) if candidate >= 1 else ""
+            else:
+                page["printed"] = ""
+        elif reliable:
             candidate = page["pdf_page"] - offset["arabic_offset"]
             page["printed"] = str(candidate) if candidate >= 1 else ""
         elif page.get("folio_kind") == "arabic" and page.get("folio_value"):
@@ -357,6 +368,8 @@ def main():
         "ocr_languages_missing": missing,
         "ocr_pages": [p["pdf_page"] for p in pages if p["source"] == "ocr"],
         "offset": offset,
+        "page_map_status": validation["status"],
+        "folio_validation": validation,
         "structure": structure,
         "pdf_metadata": {},
         "first_page_head": first_page_head(pages),
@@ -389,6 +402,11 @@ def main():
             "pass --langs (for example rus, ara, heb, hin or tha).")
     if offset["arabic_offset"] is None:
         meta["gaps"].append("No constant printed-page offset could be inferred; pages keep only visible folios.")
+    if validation["status"] == "unreliable":
+        meta["gaps"].append(
+            "Observed folios failed page-map validation ("
+            + ", ".join(validation.get("reasons", []))
+            + "); full-text search must be used instead of page-map absence.")
     if meta["empty_pages"]:
         meta["gaps"].append(f"{meta['empty_pages']} pages have no usable text.")
     edited = structure.get("front_matter", {}).get("edited_collection")

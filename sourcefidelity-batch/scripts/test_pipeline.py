@@ -1326,6 +1326,21 @@ class TaskMatchingTests(unittest.TestCase):
         self.assertEqual(members[3]["candidate_r_ids"], [])
         self.assertNotIn("r_id", members[2])
 
+    def test_extraction_mismatch_respects_unreliable_page_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "extraction"
+            folder.mkdir()
+            (folder / "text.txt").write_text("full chapter text\n", encoding="utf-8")
+            (folder / "pages.csv").write_text(
+                "pdf_page,printed_folio,source,confidence,chars,words\n"
+                "1,117,native,1.0,10,2\n", encoding="utf-8")
+            source = {"extraction": str(folder / "text.txt"), "page_range": [41, 66]}
+            (folder / "meta.json").write_text(json.dumps({}), encoding="utf-8")
+            self.assertTrue(mt.extraction_mismatch(source))
+            (folder / "meta.json").write_text(json.dumps(
+                {"page_map_status": "unreliable"}), encoding="utf-8")
+            self.assertFalse(mt.extraction_mismatch(source))
+
     def test_task_keeps_same_page_windows_and_web_companion(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2071,6 +2086,26 @@ class PageMapOffsetTests(unittest.TestCase):
         self.assertEqual(out[0]["printed"], "5")
         self.assertEqual(out[1]["printed"], "")
         self.assertEqual(out[1]["printed_source"], "unmapped")
+
+    def test_garbled_folios_are_unreliable_and_not_printed(self):
+        pages = [self._page(1, 1), self._page(2, 11),
+                 self._page(3, 111), self._page(4, 117)]
+        validation = page_map.folio_validation(pages)
+        self.assertEqual(validation["status"], "unreliable")
+        self.assertIn("inconsistent_page_folio_deltas", validation["reasons"])
+        out = page_map.assign_printed(pages, {"arabic_offset": None,
+                                              "corroborated": False}, validation)
+        self.assertEqual([page["printed"] for page in out], ["", "", "", ""])
+        self.assertTrue(all(page["folio_rejected"] for page in out))
+
+    def test_consistent_folios_remain_observed(self):
+        pages = [self._page(n, n + 40) for n in range(1, 5)]
+        validation = page_map.folio_validation(pages)
+        self.assertEqual(validation["status"], "ok")
+        out = page_map.assign_printed(pages, {"arabic_offset": None,
+                                              "corroborated": False}, validation)
+        self.assertEqual([page["printed"] for page in out], ["41", "42", "43", "44"])
+        self.assertTrue(all(page["printed_source"] == "observed" for page in out))
 
 
 class WordCountProvenanceTests(unittest.TestCase):

@@ -753,6 +753,14 @@ def extraction_mismatch(source):
     pages_csv = os.path.join(os.path.dirname(extraction), "pages.csv")
     if not os.path.isfile(pages_csv):
         return False
+    try:
+        with open(os.path.join(os.path.dirname(extraction), "meta.json"),
+                  encoding="utf-8") as handle:
+            meta = json.load(handle)
+        if meta.get("page_map_status") == "unreliable":
+            return False
+    except (OSError, ValueError):
+        pass
     folios = []
     try:
         with open(pages_csv, encoding="utf-8") as handle:

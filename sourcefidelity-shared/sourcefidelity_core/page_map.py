@@ -221,7 +221,39 @@ def infer_offset(pages):
     }
 
 
-def assign_printed(pages, offset):
+def folio_validation(pages):
+    """Check observed arabic folios against PDF page order (R195).
+
+    Duplicate, non-monotonic or inconsistent page/folio deltas mean the OCR /
+    extracted folios are unreliable; outcomes should not be used to conclude
+    that a cited page range is absent.
+    """
+    observed = [(int(page.get("pdf_page") or 0), int(page.get("folio_value") or 0))
+                for page in (pages or [])
+                if page.get("folio_kind") == "arabic" and page.get("folio_value")]
+    reasons = []
+    values = [value for _, value in observed]
+    if len(values) != len(set(values)):
+        reasons.append("duplicate_folios")
+    if any(b <= a for a, b in zip(values, values[1:])):
+        reasons.append("non_monotonic_folios")
+    deltas = [pdf - value for pdf, value in observed]
+    if len(deltas) >= 2:
+        counts = {}
+        for delta in deltas:
+            counts[delta] = counts.get(delta, 0) + 1
+        mode = max(counts, key=counts.get)
+        if any(abs(delta - mode) > 5 for delta in deltas):
+            reasons.append("inconsistent_page_folio_deltas")
+    return {
+        "status": "unreliable" if reasons else "ok",
+        "reasons": reasons,
+        "observed": len(observed),
+        "folios": values,
+    }
+
+
+def assign_printed(pages, offset, validation=None):
     """Label each page's printed number and where it came from.
 
     A folio visible on the page always wins. An inferred number is written only
@@ -229,9 +261,21 @@ def assign_printed(pages, offset):
     """
     reliable = bool(offset.get("corroborated")) and offset.get("arabic_offset") is not None
     shift = offset.get("arabic_offset") or 0
+    validation = validation or folio_validation(pages)
+    if validation.get("status") == "unreliable":
+        reliable = reliable and bool(offset.get("corroborated"))
     for page in pages:
         has_folio = bool(page.get("folio")) and page.get("folio_kind") in ("arabic", "roman")
-        if has_folio:
+        page["folio_rejected"] = validation.get("status") == "unreliable"
+        if validation.get("status") == "unreliable":
+            if reliable:
+                candidate = page["pdf_page"] - shift
+                page["printed"] = str(candidate) if candidate >= 1 else ""
+                page["printed_source"] = "inferred" if page["printed"] else "unmapped"
+            else:
+                page["printed"] = ""
+                page["printed_source"] = "unmapped"
+        elif has_folio:
             page["printed"] = page["folio"]
             page["printed_source"] = "observed"
         elif reliable:
@@ -247,12 +291,15 @@ def assign_printed(pages, offset):
 def build(path):
     pages = read_pages(path)
     offset = infer_offset(pages)
-    assign_printed(pages, offset)
+    validation = folio_validation(pages)
+    assign_printed(pages, offset, validation)
     return {
         "pdf": path,
         "sha256": sha256_file(path),
         "page_count": len(pages),
         "offset": offset,
+        "page_map_status": validation["status"],
+        "folio_validation": validation,
         "pages": pages,
     }
 
