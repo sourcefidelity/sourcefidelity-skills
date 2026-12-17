@@ -10,7 +10,7 @@ You adjudicate one paper's candidate inventory. You do not assess sources. Read 
 
 ```json
 {
-  "paper_id": "CASE-HIST-002",
+  "paper_id": "CASE-002",
   "dispositions": {"X1": "rejected", "X2": "confirmed", "R1": "confirmed",
                    "R7": "merged_into:R1", "R9": "split_into:R9,R10"},
   "occurrences": [{"id": "C1", "paragraph_id": "P2", "marker": "(Hollis, 2006)",

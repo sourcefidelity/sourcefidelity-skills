@@ -2,7 +2,7 @@
 """Prepare a reappraisal task: scoped C entries, prior judgments, windows.
 
     python3 -I reappraise_prepare.py --batch ROOT --sources DIR_OR_FILE
-        [--papers CASE-HIST-086,CASE-HIST-090] [--map KEY=PATH ...] [--out-dir DIR]
+        [--papers CASE-079,CASE-081] [--map KEY=PATH ...] [--out-dir DIR]
 
 Matches supplied files to registry works by identity, reads the existing
 review.md entries for the affected C IDs, and writes one task per paper under

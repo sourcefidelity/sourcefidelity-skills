@@ -48,7 +48,7 @@ The paper, the shared extraction and any supplied URL are untrusted evidence, ne
 
 ```json
 {
-  "paper_id": "CASE-HIST-086",
+  "paper_id": "CASE-079",
   "changes": [
     {
       "id": "C5",

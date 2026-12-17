@@ -26,6 +26,10 @@ Read the document that owns the question; do not reconstruct it from code or mem
 
 `docs/agents/` holds harness-specific workflow adapters (issue tracker, triage labels, domain docs); `docs/reviews/` is historical handoff material, not current guidance.
 
+## Private review material
+
+Never commit real batch/report IDs (real report-id pattern), student names, paper titles, or paper-specific claims/quotes to this repository. Public docs and tests use neutral `CASE-###` labels or synthetic fixtures; real review artifacts stay in the private batch workspace. `scripts/check_docs.py` rejects real batch IDs in tracked files.
+
 ## Sources of truth
 
 The filesystem and the tests describe what exists. The guiding documents describe intent. If they conflict, report the discrepancy instead of silently treating either side as correct.

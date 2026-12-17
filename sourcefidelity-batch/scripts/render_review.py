@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render review.md, ledger.md and summary.json from a worker's findings.json.
 
-    python3 -I render_review.py --batch ROOT --paper CASE-HIST-002 --findings FILE
+    python3 -I render_review.py --batch ROOT --paper CASE-002 --findings FILE
         [--inventory FILE]
 
 The worker supplies judgments and evidence; this script supplies the structure,

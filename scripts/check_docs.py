@@ -66,6 +66,7 @@ HEADINGS = {
     "docs/PLAN.md": ["## 1. Active work order", "## 2. Acceptance rules",
                      "## 3. Superseded and deferred"],
 }
+REPORT_ID = re.compile(r"\bP\d{6,7}\b")
 PATH_RE = re.compile(
     r"`((?:sourcefidelity-[a-z]+|docs|scripts|\.github)/[A-Za-z0-9_./-]+"
     r"\.(?:py|md|json|yml|sh|ps1))`")
@@ -236,6 +237,19 @@ def main():
     if result.returncode != 0:
         errors.append("protocol sync failed: " + (result.stdout or result.stderr).strip())
 
+    # Batch/report IDs and student-paper identifiers must never enter the public repo.
+    import subprocess
+    tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True)
+    if tracked.returncode == 0:
+        for name in tracked.stdout.splitlines():
+            if not name.endswith((".md", ".py", ".json", ".txt", ".yml", ".yaml")):
+                continue
+            try:
+                text = (ROOT / name).read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if REPORT_ID.search(text):
+                errors.append(f"{name}: contains a real batch/report ID (P########); use a neutral CASE id")
     total_words = sum(word_count(text) for text in docs.values())
     print(f"docs: {len(REQUIRED)} files, {total_words} words, "
           f"{sum(len(list(local_links(text))) for text in docs.values())} local links")

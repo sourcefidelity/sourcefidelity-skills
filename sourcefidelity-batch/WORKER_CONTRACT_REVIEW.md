@@ -109,12 +109,12 @@ For a U drawn from a `possible_continuation` candidate, record `candidate_outcom
 
 ```json
 {
-  "paper_id": "CASE-HIST-002",
+  "paper_id": "CASE-002",
   "inventory": {"dispositions": {"X1": "rejected", "R1": "confirmed"},
                 "occurrences": [], "references": [], "works": [], "uncited": [],
                 "coverage": {"paragraphs_scanned": []}},
   "findings": {
-    "paper_id": "CASE-HIST-002", "status": "complete", "date": "2026-11-16",
+    "paper_id": "CASE-002", "status": "complete", "date": "2026-11-16",
     "summary": {"category_a": [], "category_b": [], "category_b_citation": [],
                 "hyperlinks_missing": [], "hyperlink_note": "",
    "hyperlinks": {"absent": 0, "non_linkable": 0, "non_permanent": 0,

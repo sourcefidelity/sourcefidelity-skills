@@ -174,7 +174,7 @@ The worker must use the general-purpose agent type, because it writes files. The
   "ledger_path": "absolute path",
   "status": "complete | partial | failed",
   "review_metrics": {
-    "paper_id": "CASE-HIST-002",
+    "paper_id": "CASE-002",
     "runs": [
       {"phase": "review", "model": "deepseek-v4-flash",
        "duration_ms": 813065,

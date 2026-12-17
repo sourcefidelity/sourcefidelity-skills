@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build one paper's worker task: candidates, registry identities, windows.
 
-    python3 -I make_task.py --batch ROOT --paper CASE-HIST-002 [--out FILE]
+    python3 -I make_task.py --batch ROOT --paper CASE-002 [--out FILE]
         [--max-hits 2] [--window 240]
 
 The task is the whole input for a paper worker. It contains the paper's
