@@ -61,7 +61,41 @@ RECORD_HOSTS = ("worldcat.org", "catalogue.bnf.fr", "k10plus", "openlibrary.org"
                 "loc.gov", "books.google", "jstor.org",
                 "pishu.com.cn", "cnki.net", "link.cnki.net")
 DOI_RE = re.compile(r"10\.\d{4,9}/[^\s\"'<>,;]+")
-URL_RE = re.compile(r"https?://[^\s\"'<>\])]+")
+URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.I)
+
+
+def _repair_url(raw):
+    """Keep balanced (), [] and repair a missing trailing closer (R155)."""
+    raw = (raw or "").strip()
+    while raw and raw[-1] in ".,;:":
+        raw = raw[:-1]
+    while raw:
+        if raw[-1] == ")" and raw.count(")") > raw.count("("):
+            raw = raw[:-1]
+        elif raw[-1] == "]" and raw.count("]") > raw.count("["):
+            raw = raw[:-1]
+        else:
+            break
+    if raw.count("(") == raw.count(")") + 1 and raw.count("[") == raw.count("]"):
+        if raw[-1:] not in ("(", "["):
+            raw += ")"
+    elif raw.count("[") == raw.count("]") + 1 and raw.count("(") == raw.count(")"):
+        if raw[-1:] not in ("(", "["):
+            raw += "]"
+    return raw
+
+
+def extract_urls(text):
+    """Extract URLs with balanced delimiters and repaired trailing closers."""
+    urls = []
+    for match in URL_RE.finditer(str(text or "")):
+        raw = _repair_url(match.group(0))
+        parsed = urllib.parse.urlparse(raw)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            continue
+        if raw and raw not in urls:
+            urls.append(raw)
+    return urls
 REFERENCE_HEADING = re.compile(r"^\s*(references?|reference list|bibliography|works cited)"
                                r"\s*:?\s*$", re.I)
 ENTRY_START = re.compile(r"^\s*[A-Z][A-Za-z'\u2019-]+,\s+[A-Z]\.?")
@@ -175,7 +209,7 @@ def _is_url_continuation(previous, text):
     fragment = (text or "").strip()
     if not previous or not fragment or " " in fragment:
         return False
-    if not URL_RE.search(previous) or not previous.endswith(("?", "&", "=", "/")):
+    if not extract_urls(previous) or not previous.endswith(("?", "&", "=", "/")):
         return False
     return bool(URL_FRAGMENT.match(fragment)) and ("=" in fragment or "/" in fragment)
 
@@ -207,7 +241,8 @@ def reference_entries(paragraphs):
         stripped = text.strip()
         segment = {"paragraph_id": paragraph_id, "start": 0,
                    "end": len(stripped), "text": stripped}
-        if URL_RE.fullmatch(stripped):
+        stripped_urls = extract_urls(stripped)
+        if stripped_urls and not re.sub(r"https?://[^\s\"'<>]+", "", stripped).strip(" .;,"):
             if entries:
                 entries[-1]["segments"].append(segment)
                 entries[-1]["lines"].append(stripped)
@@ -221,8 +256,8 @@ def reference_entries(paragraphs):
             if _is_url_continuation(previous, stripped):
                 joined = previous + stripped
                 repairs = entries[-1].setdefault("locator_repairs", {})
-                old_url = URL_RE.findall(previous)[-1]
-                new_url = URL_RE.findall(joined)[-1]
+                old_url = extract_urls(previous)[-1]
+                new_url = extract_urls(joined)[-1]
                 fragments = repairs.pop(old_url, [old_url])
                 repairs[new_url] = [*fragments, stripped]
                 entries[-1]["lines"][-1] = joined
@@ -242,7 +277,7 @@ def reference_entries(paragraphs):
 
 def entry_urls(entry_text):
     """(urls, dois) found in a reference entry's text."""
-    return URL_RE.findall(entry_text), DOI_RE.findall(entry_text)
+    return extract_urls(entry_text), DOI_RE.findall(entry_text)
 
 
 def entry_links(entry):

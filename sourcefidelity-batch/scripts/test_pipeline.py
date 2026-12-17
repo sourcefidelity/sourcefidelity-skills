@@ -12413,5 +12413,38 @@ class MultiSourceCitationTests(unittest.TestCase):
         self.assertEqual(inventory["occurrences"][0]["cited_r_ids"], ["R1", "R2"])
 
 
+
+class BalancedUrlTests(unittest.TestCase):
+    """R155: URL extraction preserves balanced delimiters and repairs closers."""
+
+    def test_balanced_parentheses_and_brackets_are_kept(self):
+        self.assertEqual(
+            ha.extract_urls("https://www.the-numbers.com/movie/Lord-of-the-Rings-The-The-War-of-the-Rohirrim-(2024)"),
+            ["https://www.the-numbers.com/movie/Lord-of-the-Rings-The-The-War-of-the-Rohirrim-(2024)"])
+        self.assertEqual(
+            ha.extract_urls("https://en.wikipedia.org/wiki/Middle-earth_(New_Line_Cinema_series)"),
+            ["https://en.wikipedia.org/wiki/Middle-earth_(New_Line_Cinema_series)"])
+
+    def test_prose_wrapper_trims_outer_closer(self):
+        self.assertEqual(ha.extract_urls("(https://example.com/a)"), ["https://example.com/a"])
+
+    def test_missing_trailing_closer_is_repaired(self):
+        self.assertEqual(ha.extract_urls("https://example.com/Film_(2024"),
+                         ["https://example.com/Film_(2024)"])
+
+    def test_audit_fetches_repaired_balanced_url(self):
+        entry = {"text": "Smith, J. (2020). A film. https://example.com/Film_(2024)",
+                 "links": []}
+        seen = []
+        with mock.patch.object(ha, "paragraph_records", return_value=[]), \
+                mock.patch.object(ha, "reference_entries", return_value=[entry]), \
+                mock.patch.object(ha, "fetch_state",
+                                  side_effect=lambda url, **k: seen.append(url) or {"state": "ok"}), \
+                mock.patch.object(ha, "http_cache", None):
+            result = ha.audit("paper.docx", jobs=1)
+        self.assertEqual(seen, ["https://example.com/Film_(2024)"])
+        self.assertEqual(result["rows"][0]["url"], "https://example.com/Film_(2024)")
+
+
 if __name__ == "__main__":
     unittest.main()
