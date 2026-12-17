@@ -26,6 +26,7 @@ sys.path.insert(0, REVIEW_SCRIPTS)
 sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-shared"))
 from sourcefidelity_core import reading_gate as reading_gate_core  # noqa: E402
 from sourcefidelity_core import judgment_guard  # noqa: E402
+from sourcefidelity_core import summary_builder  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -389,10 +390,17 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
     lines.append("## Summary of academic-integrity findings")
     lines.append("")
     summary = findings.get("summary", {})
-    if summary.get("category_a"):
-        lines.append("Category A academic integrity violation: " + "; ".join(summary["category_a"]) + ".")
-    if summary.get("category_b"):
-        lines.append("Category B academic integrity violation: " + "; ".join(summary["category_b"]) + ".")
+    groups = summary.get("groups") or []
+    if groups:
+        block = summary_builder.render(groups)
+        if block:
+            lines.extend(block.splitlines())
+            lines.append("")
+    else:
+        if summary.get("category_a"):
+            lines.append("Category A academic integrity violation: " + "; ".join(summary["category_a"]) + ".")
+        if summary.get("category_b"):
+            lines.append("Category B academic integrity violation: " + "; ".join(summary["category_b"]) + ".")
     nonexistent = findings.get("nonexistent", []) or []
     if nonexistent:
         refs_nonexistent = ", ".join(
@@ -667,6 +675,7 @@ def _render_summary(paper, findings, occ_counts, registry, profile, root, metric
         "uncited_passages": len(findings.get("uncited", [])),
         "category_a_findings": counts["A"],
         "finding_counts": counts,
+        "summary_groups": (findings.get("summary") or {}).get("groups") or [],
         "derived_issue_counts": finding_counts.issue_counts(findings),
         "category_b": {
             "citation_findings": counts["B"],

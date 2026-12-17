@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import re
 
+from . import summary_builder
+
 CATEGORIES = ("A", "B", "HL")
 ID_RE = re.compile(r"\b([CRU]\d+)\b")
 SUMMARY_KEYS = {"A": "category_a", "B": "category_b", "HL": "hyperlinks_missing"}
@@ -92,6 +94,18 @@ def render_counts(findings):
     """Counts for the summary line; fall back to summary lists when no IDs exist."""
     derived = issue_counts(findings)
     summary = findings.get("summary", {}) or {}
+    groups = summary.get("groups") or []
+    if groups:
+        counts = {"A": 0, "B": 0, "HL": 0}
+        for group in groups:
+            category = str(group.get("category") or "").upper()
+            if category in ("A", "B"):
+                counts[category] += int(group.get("count") or 0)
+        if derived["HL"]["ids"]:
+            counts["HL"] = len(set(derived["HL"]["ids"]))
+        else:
+            counts["HL"] = len(summary.get("hyperlinks_missing") or [])
+        return counts
     counts = {}
     for category in CATEGORIES:
         if derived[category]["ids"]:
@@ -122,6 +136,28 @@ def reconcile(findings):
     derived = issue_counts(findings)
     summary = findings.get("summary", {}) or {}
     messages = []
+    groups = summary.get("groups") or []
+    if groups:
+        totals = {"A": 0, "B": 0}
+        for group in groups:
+            category = str(group.get("category") or "").upper()
+            if category in totals:
+                totals[category] += int(group.get("count") or 0)
+        messages.extend(summary_builder.validate_summary({
+            "groups": groups, "counts": totals}))
+        for category in ("A", "B"):
+            if derived[category]["ids"]:
+                evidenced = len(derived[category]["issues"])
+                if totals[category] != evidenced:
+                    messages.append(
+                        f"summary groups count Category {category} as {totals[category]}; "
+                        f"evidenced findings have {evidenced}")
+        missing = summary.get("hyperlinks_missing") or []
+        if derived["HL"]["ids"] and len(missing) != len(derived["HL"]["ids"]):
+            messages.append(
+                f"summary hyperlinks_missing has {len(missing)} work(s); "
+                f"evidenced HL findings have {len(derived['HL']['ids'])}")
+        return messages
     by_id = _item_categories(findings)
     reported = set()
     for category in ("A", "B"):

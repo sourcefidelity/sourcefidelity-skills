@@ -89,7 +89,7 @@ def _render_group(group):
     if group.get("named_individually"):
         body = "; ".join(examples)
         return f"- {label} ({count}): {body}."
-    body = "; ".join(f"e.g. {example}" for example in examples[:2])
+    body = "e.g. " + "; ".join(examples[:2])
     return f"- {label} ({count}): {body}."
 
 

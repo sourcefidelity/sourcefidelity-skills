@@ -11661,5 +11661,57 @@ class OpenSourceRetryTests(unittest.TestCase):
         self.assertEqual(result["retryable"], 0)
 
 
+
+class GroupedSummaryRenderTests(unittest.TestCase):
+    """R204/R196: grouped summaries render and validate through the report path."""
+
+    def _findings(self):
+        groups = [
+            {"schema": "summary-group-v1", "category": "A",
+             "issue_type": "reference-list formatting", "count": 3,
+             "examples": ["missing hanging indents", "malformed page fields"]},
+            {"schema": "summary-group-v1", "category": "B",
+             "issue_type": "uncited factual claims", "count": 2,
+             "examples": ["UK release-date comparison", "BBC audience loyalty"]},
+        ]
+        return {"references": [], "occurrences": [], "works": [], "uncited": [],
+                "summary": {"groups": groups}}
+
+    def _paper(self):
+        return {"paper_id": "P1", "path": "p.docx",
+                "word_counts": {"total": 10, "text": 8, "references": 2}}
+
+    def test_grouped_summary_renders_count_and_examples(self):
+        findings = self._findings()
+        text = rr.render_md(self._paper(), findings, rr.counts(findings), {})
+        self.assertIn("Category A — 3 findings", text)
+        self.assertIn("Reference-list formatting (3): e.g. missing hanging indents; malformed page fields.", text)
+        self.assertIn("Category B — 2 findings", text)
+        self.assertNotIn("C1", text)
+        self.assertEqual(fc.render_counts(findings), {"A": 3, "B": 2, "HL": 0})
+        self.assertEqual(fc.reconcile(findings), [])
+
+    def test_grouped_summary_count_must_match_evidenced_findings(self):
+        findings = self._findings()
+        findings["occurrences"] = [{"id": "C1", "summary_category": "A",
+                                    "apa": ["missing hanging indents"]}]
+        findings["summary"]["groups"][0]["count"] = 2
+        messages = fc.reconcile(findings)
+        self.assertTrue(any("groups count Category A" in message for message in messages))
+
+    def test_grouped_summary_rejects_more_than_two_examples(self):
+        findings = self._findings()
+        findings["summary"]["groups"][0]["examples"] = ["a", "b", "c"]
+        findings["summary"]["groups"][0]["named_individually"] = False
+        messages = fc.reconcile(findings)
+        self.assertTrue(any("at most two examples" in message for message in messages))
+
+    def test_render_summary_carries_structured_groups(self):
+        findings = self._findings()
+        summary = rr.render_summary(self._paper(), findings, rr.counts(findings),
+                                    {}, {}, "/tmp")
+        self.assertEqual(summary["summary_groups"], findings["summary"]["groups"])
+
+
 if __name__ == "__main__":
     unittest.main()
