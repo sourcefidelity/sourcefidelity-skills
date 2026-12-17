@@ -168,6 +168,7 @@ def _cited_match(text, record, abstracts=None, extraction=None):
     target_terms = set(_tokens(text))
     if not target_terms:
         return {"confidence": "low", "reasons": [], "status": "no_match",
+                "reuse_status": "no_match",
                 "r_id": identity.get("r_id") or "", "source_key": key,
                 "evidence": {}, "score": 0.0}
     best = None
@@ -183,17 +184,29 @@ def _cited_match(text, record, abstracts=None, extraction=None):
             best = (score, coverage, exact, start, end, sentence, shared)
     if best is None:
         return {"confidence": "low", "reasons": [], "status": "no_match",
+                "reuse_status": "no_match",
                 "r_id": identity.get("r_id") or "", "source_key": key,
                 "evidence": {}, "score": 0.0}
     score, coverage, exact, start, end, sentence, shared = best
     anchor = any(len(term) >= 7 or any(ch.isdigit() for ch in term) for term in shared)
     if exact or (coverage >= 0.70 and anchor):
         confidence = "high"
-    elif coverage >= 0.50 and anchor:
+    elif coverage >= 0.50 and anchor and len(shared) >= 3:
         confidence = "medium"
     else:
         confidence = "low"
+    quoted = any(mark in str(text or "") for mark in ('"', "\u201c", "\u201d"))
+    if exact:
+        reuse_status = ("close_paraphrase" if quoted
+                        else "verbatim_without_quotation")
+    elif confidence == "high":
+        reuse_status = "close_paraphrase"
+    elif confidence == "medium":
+        reuse_status = "possible_paraphrase"
+    else:
+        reuse_status = "no_match"
     return {"confidence": confidence,
+            "reuse_status": reuse_status,
             "reasons": (["exact_phrase"] if exact else []) +
                        (["distinctive_overlap"] if anchor and not exact else []),
             "status": "full_text_matched" if confidence in ("high", "medium") else "no_match",
@@ -302,6 +315,8 @@ def screen(candidates, works, abstracts=None, *, citations=None,
                                                for row in matches) else "candidate_not_acquired")
         cited_matches, cited_status, label = _cited_candidates(
             candidate, cited_refs, citations or [], abstracts, text_cache)
+        matched_cited = [row for row in cited_matches
+                         if row.get("status") == "full_text_matched"]
         entries.append({
             "u_id": candidate.get("id") or "",
             "paragraph_id": candidate.get("paragraph_id") or "",
@@ -312,6 +327,8 @@ def screen(candidates, works, abstracts=None, *, citations=None,
             "cited_candidates": cited_matches,
             "cited_status": cited_status,
             "label": label,
+            "reuse_status": (matched_cited[0].get("reuse_status", "")
+                             if matched_cited else "no_match"),
         })
         if cited_status == "ambiguous_cited_match":
             model_review.append({

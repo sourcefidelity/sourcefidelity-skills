@@ -12593,5 +12593,54 @@ class UncitedCapTests(unittest.TestCase):
         self.assertTrue(any(q.get("short_quote") for q in data["quotes"]))
 
 
+
+class TextReuseTests(unittest.TestCase):
+    """R164: full-text reuse statuses with evidence and no generic matches."""
+
+    def _record(self, tmp, text):
+        path = os.path.join(tmp, "source.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+        return {"source_key": "s", "extraction": path,
+                "identity": {"r_id": "R1", "title": "A title"}}
+
+    def test_verbatim_reuse_without_quotation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sentence = ("The regulatory framework requires publishers to disclose "
+                        "lootbox odds and spending limits for minors.")
+            record = self._record(tmp, "Intro. " + sentence + " More text.")
+            result = core_uncited._cited_match(sentence, record)
+        self.assertEqual(result["status"], "full_text_matched")
+        self.assertEqual(result["reuse_status"], "verbatim_without_quotation")
+        self.assertIn("start", result["evidence"])
+
+    def test_close_paraphrase(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = ("The regulatory framework requires publishers to disclose "
+                      "lootbox odds and spending limits for minors.")
+            candidate = ("The regulatory framework requires publishers to reveal "
+                         "lootbox odds and spending limits for minors.")
+            record = self._record(tmp, source)
+            result = core_uncited._cited_match(candidate, record)
+        self.assertEqual(result["status"], "full_text_matched")
+        self.assertEqual(result["reuse_status"], "close_paraphrase")
+
+    def test_generic_phrase_does_not_create_reuse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = self._record(tmp, "The study reports findings about media industries.")
+            result = core_uncited._cited_match(
+                "This paper is about important findings in the study.", record)
+        self.assertEqual(result["status"], "no_match")
+        self.assertEqual(result["reuse_status"], "no_match")
+
+    def test_quoted_exact_span_is_not_verbatim_without_quotation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = ("The regulatory framework requires publishers to disclose "
+                      "lootbox odds and spending limits for minors.")
+            record = self._record(tmp, source)
+            result = core_uncited._cited_match('The report says "' + source + '".', record)
+        self.assertEqual(result["reuse_status"], "close_paraphrase")
+
+
 if __name__ == "__main__":
     unittest.main()
