@@ -10441,6 +10441,38 @@ class ConfirmNonexistenceTests(unittest.TestCase):
                          archive={"found": False}, host={"ran": True, "results": []})
         self.assertEqual(out["state"], "search_incomplete")
 
+    def _web_queries(self):
+        return [{"query": '"A fabricated article"', "results": []},
+                {"query": 'Doe "A fabricated article" 2019', "results": []},
+                {"query": 'site:example.com Doe "A fabricated article"', "results": []},
+                {"query": 'web.archive.org "A fabricated article"', "results": []}]
+
+    def test_no_url_web_with_complete_negative_search_is_probable(self):
+        out = self._eval(self._record(kind="web"),
+                         host={"ran": True, "queries": self._web_queries(),
+                               "results": []},
+                         archive={"found": False, "checked": True})
+        self.assertEqual(out["state"], "not_found_after_search")
+        self.assertEqual(out["confidence"], "probable")
+
+    def test_no_url_web_with_incomplete_host_search_stays_incomplete(self):
+        out = self._eval(self._record(kind="web"),
+                         host={"ran": True, "queries": [{"query": '"A fabricated article"',
+                                                         "results": []}],
+                               "results": []},
+                         archive={"found": False, "checked": True})
+        self.assertEqual(out["state"], "search_incomplete")
+
+    def test_real_work_with_different_submitted_details_is_conflict(self):
+        out = self._eval(self._record(kind="web"),
+                         host={"ran": True, "queries": self._web_queries(),
+                               "results": [{"title": "Actual release title",
+                                            "author": "Agency", "year": "2025",
+                                            "matched": True,
+                                            "submitted_details_match": False}]},
+                         archive={"found": True})
+        self.assertEqual(out["state"], "citation_conflict")
+
 
 class NonexistenceIntegrationTests(unittest.TestCase):
     def test_review_renders_nonexistent_section(self):

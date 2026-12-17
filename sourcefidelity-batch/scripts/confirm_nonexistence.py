@@ -35,6 +35,10 @@ for path in (HERE, REVIEW):
 
 import registry_store  # noqa: E402
 import hyperlink_audit as ha  # noqa: E402
+SHARED = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sourcefidelity-shared")
+if SHARED not in sys.path:
+    sys.path.insert(0, SHARED)
+from sourcefidelity_core import reference_verification as core_reference_verification  # noqa: E402
 import resolve_dois as rd  # noqa: E402
 from retrieval import providers  # noqa: E402
 
@@ -136,6 +140,68 @@ def infer_kind(identity, parsed=None):
     return "web"
 
 
+def _host_query_kinds(host):
+    """Infer R185 required query coverage from a supplied host-search record."""
+    kinds = set()
+    raw_author = norm((host or {}).get("_author", "")) if isinstance(host, dict) else ""
+    author_parts = [part for part in raw_author.split() if len(part) > 1]
+    for query in (host or {}).get("queries") or []:
+        text = norm(query.get("query") or query.get("text") or "")
+        raw = str(query.get("query") or query.get("text") or "").casefold()
+        explicit = str(query.get("kind") or query.get("query_kind") or "").casefold()
+        if explicit:
+            kinds.add(explicit)
+            continue
+        if "site:" in raw:
+            kinds.add("site")
+        if "wayback" in raw or "archive.org" in raw:
+            kinds.add("archive")
+        if raw.count('"') >= 2:
+            kinds.add("exact_title")
+        if author_parts and any(part in text for part in author_parts):
+            kinds.add("author_title")
+    return kinds
+
+
+def _reference_host_record(host, cited):
+    """Build an R185-style search record from the batch host-search file."""
+    h = host or {}
+    queries = h.get("queries") or []
+    kinds = _host_query_kinds({**h, "_author": cited.get("author", "")})
+    results = []
+    for query in queries:
+        rows = query.get("results")
+        if rows is None:
+            rows = h.get("results") or []
+        kind = str(query.get("kind") or query.get("query_kind") or "").casefold()
+        if not kind:
+            raw = str(query.get("query") or "").casefold()
+            if "site:" in raw:
+                kind = "site"
+            elif "wayback" in raw or "archive.org" in raw:
+                kind = "archive"
+            elif raw.count('"') >= 2:
+                kind = "exact_title"
+            else:
+                kind = "author_title"
+        results.append({"kind": kind, "state": "no_match" if not rows else "match",
+                        "candidates": rows})
+    required = {"exact_title", "author_title", "site", "archive"}
+    missing = sorted(required - kinds)
+    complete = bool(h.get("ran")) and not missing
+    return {"state": "no_match" if complete else "incomplete",
+            "identity_gate": {"complete": complete, "required_queries": sorted(required),
+                              "missing_queries": missing},
+            "candidates": [], "queries": queries}
+
+
+def _actual_work_conflict(host):
+    for row in (host or {}).get("results") or []:
+        if row.get("submitted_details_match") is False and row.get("matched", True):
+            return True
+    return False
+
+
 def evaluate(record, resolver, openalex, host, link, archive):
     """Return the state for one source from already-collected route answers."""
     identity = record.get("identity") or {}
@@ -211,6 +277,10 @@ def evaluate(record, resolver, openalex, host, link, archive):
                      and identity_match(cited, {"title": doi_row.get("title", ""),
                                                 "author": doi_row.get("author", ""),
                                                 "year": doi_row.get("year", "")}) is True)
+    if _actual_work_conflict(host):
+        decisive.append("actual_work_submitted_details_differ")
+        return {"state": "citation_conflict", "confidence": "confirmed",
+                "routes": routes, "decisive_signals": decisive}
     if resolver_identity in ("confirmed", "same_work_other_edition") or doi_match or oa_match or host_match:
         conflict = (not doi_match and not host_match
                     and (contents_status == "occupied" or link_state == "wrong-work"))
@@ -258,6 +328,22 @@ def evaluate(record, resolver, openalex, host, link, archive):
         if link_state == "dead" and arch and not arch.get("found") and host_answered and not host_match:
             return {"state": "not_found_after_search", "confidence": "probable",
                     "routes": routes, "decisive_signals": []}
+        if not identity.get("url") and not identity.get("doi"):
+            host_record = _reference_host_record(host, cited)
+            archive_checked = bool(arch)
+            archive_found = bool((arch or {}).get("found"))
+            decision = core_reference_verification.evaluate({
+                "kind": "web", "url": "", "doi": "",
+                "host_search": host_record,
+                "archive_checked": archive_checked, "archive_found": archive_found,
+                "site_checked": not host_record["identity_gate"].get("missing_queries"),
+                "routes_failed": [r["route"] for r in routes
+                                  if r["status"] == "failed"
+                                  and r["route"] in ("host_search", "wayback", "link_audit")],
+            })
+            if decision["state"] in ("not_found_after_search", "search_incomplete"):
+                return {"state": decision["state"], "confidence": decision["confidence"],
+                        "routes": routes, "decisive_signals": decision.get("decisive_signals", {})}
         return {"state": "search_incomplete", "confidence": "probable",
                 "routes": routes, "decisive_signals": []}
 
