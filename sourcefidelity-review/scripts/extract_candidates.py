@@ -511,6 +511,13 @@ def build(path, paper_id):
         for m in YEAR_ONLY_RE.finditer(text):
             add(m.start(), m.end(), m.group(0), "year_only", [], "low")
 
+    def _sentence_span(text, position):
+        spans = source_sentence_spans(text)
+        for start, end in spans:
+            if start <= position < end:
+                return start, end
+        return 0, len(text)
+
     quotes = []
     for p in paragraphs:
         for m in QUOTE_RE.finditer(p["text"]):
@@ -518,13 +525,41 @@ def build(path, paper_id):
             words = len(body.split())
             if words < 2:
                 continue
+            s_start, s_end = _sentence_span(p["text"], m.start())
+            sentence = p["text"][s_start:s_end]
+            nearby = [c.get("id") for c in citations
+                      if c.get("paragraph_id") == p["id"]
+                      and c.get("start", 0) < s_end and s_start < c.get("end", 0)]
+            attributed = None
+            for pattern in (
+                    r"(?:according to|as)\s+([A-Z][A-Za-z'’\-]+)",
+                    r"([A-Z][A-Za-z'’\-]+)\s+(?:writes|says|argues|claims|notes|states|explains)"):
+                found = re.search(pattern, sentence, re.I)
+                if found:
+                    attributed = found.group(1)
+                    break
+            ref_text = " ".join(str(ref.get("verbatim") or "") for ref in references)
+            if nearby:
+                status = "covered"
+            elif attributed and attributed.casefold() not in ref_text.casefold():
+                status = "quotation_source_not_in_references"
+            else:
+                status = "quotation_without_citation"
             quotes.append({
                 "id": f"Q{len(quotes) + 1}",
                 "paragraph_id": p["id"],
                 "quote": body,
+                "start": m.start() + 1,
+                "end": m.end() - 1,
+                "sentence_start": s_start,
+                "sentence_end": s_end,
                 "words": words,
                 "short_quote": words < 6,
-                "has_nearby_citation": any(c["paragraph_id"] == p["id"] for c in citations),
+                "has_nearby_citation": bool(nearby),
+                "nearby_citation_ids": nearby,
+                "attributed_author": attributed or "",
+                "quotation_status": status,
+                "expected_source": attributed or "",
             })
 
     cited_paras = {c["paragraph_id"] for c in citations}
@@ -541,6 +576,34 @@ def build(path, paper_id):
             heading_index if heading_index is not None else len(paragraphs)):
         candidate["id"] = f"U{len(uncited) + 1}"
         uncited.append(candidate)
+    for quote in quotes:
+        if quote["quotation_status"] == "covered":
+            continue
+        paragraph = next((p for p in paragraphs if p["id"] == quote["paragraph_id"]), None)
+        if paragraph is None:
+            continue
+        existing = next((item for item in uncited
+                         if item.get("paragraph_id") == quote["paragraph_id"]
+                         and item.get("start", -1) < quote.get("sentence_end", 0)
+                         and quote.get("sentence_start", 0) < item.get("end", -1)), None)
+        if existing is not None:
+            existing["quotation_status"] = quote["quotation_status"]
+            existing["expected_source"] = (existing.get("expected_source")
+                                            or quote.get("expected_source", ""))
+            continue
+        text = paragraph["text"][quote["sentence_start"]:quote["sentence_end"]].strip()
+        uncited.append({
+            "id": f"U{len(uncited) + 1}",
+            "paragraph_id": quote["paragraph_id"],
+            "start": quote["sentence_start"],
+            "end": quote["sentence_end"],
+            "text": text or quote["quote"],
+            "signals": ["quote"],
+            "mixed": False,
+            "outcome": "uncited",
+            "quotation_status": quote["quotation_status"],
+            "expected_source": quote.get("expected_source", ""),
+        })
     by_para = {}
     for item in uncited:
         by_para.setdefault(item.get("paragraph_id"), []).append(item)

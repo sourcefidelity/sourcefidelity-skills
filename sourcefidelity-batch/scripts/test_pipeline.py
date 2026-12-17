@@ -12642,5 +12642,51 @@ class TextReuseTests(unittest.TestCase):
         self.assertEqual(result["reuse_status"], "close_paraphrase")
 
 
+
+class QuotationAttributionTests(unittest.TestCase):
+    """R163: quotation status uses sentence-level citations and attribution."""
+
+    def _build(self, body, refs="Smith, J. (2020). A work. Journal."):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "paper.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(body + "\nReferences\n" + refs + "\n")
+            return ec.build(path, "P1")
+
+    def test_citation_elsewhere_in_paragraph_does_not_cover_quote(self):
+        data = self._build(
+            'Smith (2020) reports findings elsewhere. The official said "the market is open to all" in the briefing.')
+        quote = data["quotes"][0]
+        self.assertFalse(quote["has_nearby_citation"])
+        self.assertEqual(quote["quotation_status"], "quotation_without_citation")
+        self.assertTrue(any(row.get("quotation_status") == "quotation_without_citation"
+                            for row in data["uncited_candidates"]))
+
+    def test_following_citation_marks_quote_covered(self):
+        data = self._build(
+            'The official said "the market is open to all" (Smith, 2020).')
+        quote = data["quotes"][0]
+        self.assertTrue(quote["has_nearby_citation"])
+        self.assertEqual(quote["quotation_status"], "covered")
+        self.assertFalse([row for row in data["uncited_candidates"]
+                          if row.get("quotation_status") == "quotation_without_citation"])
+
+    def test_attribution_missing_from_references(self):
+        data = self._build(
+            'According to Jones, "the market is open to all" in the briefing.')
+        quote = data["quotes"][0]
+        self.assertEqual(quote["quotation_status"], "quotation_source_not_in_references")
+        row = next(row for row in data["uncited_candidates"]
+                   if row.get("quotation_status") == "quotation_source_not_in_references")
+        self.assertEqual(row["expected_source"], "Jones")
+
+    def test_short_quotation_enters_inventory_and_u(self):
+        data = self._build('He called it "open market" yesterday.')
+        self.assertTrue(data["quotes"])
+        self.assertTrue(data["quotes"][0]["short_quote"])
+        self.assertTrue(any(row.get("quotation_status") == "quotation_without_citation"
+                            for row in data["uncited_candidates"]))
+
+
 if __name__ == "__main__":
     unittest.main()
