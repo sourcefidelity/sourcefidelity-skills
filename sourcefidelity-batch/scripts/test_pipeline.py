@@ -39,6 +39,7 @@ import acquisition_list as al  # noqa: E402
 import audit_task_freshness as atf  # noqa: E402
 import audit_tasks as at  # noqa: E402
 import prefetch_web as pw  # noqa: E402
+import resolve_web_references as rwr  # noqa: E402
 import normalize_retrieval_attempt as nra  # noqa: E402
 import route_claims as rc  # noqa: E402
 import document_profile as ats  # noqa: E402
@@ -12978,6 +12979,67 @@ class WebCandidateRankingTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(fetched.call_args[0][1], {"https://bbc.co.uk/report": "k"})
         self.assertEqual(registry["works"]["k"]["identity"]["url"], "https://bbc.co.uk/report")
+
+
+
+class WebReferenceResolutionTests(unittest.TestCase):
+    """R141: URL-less web references resolve through host search and fetch."""
+
+    def _root(self, tmp):
+        root = Path(tmp)
+        (root / "_work").mkdir()
+        registry = {"works": {"k": {
+            "identity": {"title": "A report on media policy", "author": "Smith, J.",
+                         "year": "2024", "url": ""},
+            "citation_count": 1}}}
+        (root / "source_registry.json").write_text(json.dumps(registry), encoding="utf-8")
+        return root
+
+    def _host_request(self, tmp, results):
+        path = os.path.join(tmp, "host.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"sources": {"k": {"results": results}}}, handle)
+        return path
+
+    def test_accepted_candidate_is_fetched_and_registered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp)
+            host = self._host_request(tmp, [
+                {"url": "https://bbc.co.uk/report", "title": "A report on media policy",
+                 "author": "Smith", "year": "2024"}])
+            with mock.patch.object(rwr.fws, "fetch_urls") as fetched, \
+                    mock.patch.object(rwr.web_cache, "text_for",
+                                      return_value=("full text", {"classification": "full_text"})):
+                report = rwr.resolve(str(root), host)
+            registry = json.loads((root / "source_registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["counts"]["accepted"], 1)
+        self.assertEqual(report["counts"]["retrieved"], 1)
+        self.assertTrue(fetched.called)
+        self.assertEqual(registry["works"]["k"]["identity"]["url"], "https://bbc.co.uk/report")
+        row = report["records"][0]
+        self.assertEqual(row["web_identity_route"], "host_search_identity_gate")
+        self.assertEqual(row["candidate_url"], "https://bbc.co.uk/report")
+        self.assertTrue(row["search_query"])
+
+    def test_rejected_candidate_leaves_work_unresolved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp)
+            host = self._host_request(tmp, [
+                {"url": "https://other.example/x", "title": "A report on media policy",
+                 "author": "", "year": "2024"}])
+            with mock.patch.object(rwr.fws, "fetch_urls") as fetched:
+                report = rwr.resolve(str(root), host)
+            registry = json.loads((root / "source_registry.json").read_text(encoding="utf-8"))
+        self.assertFalse(fetched.called)
+        self.assertEqual(report["records"][0]["retrieval_status"], "ambiguous_or_rejected")
+        self.assertEqual(registry["works"]["k"]["identity"]["url"], "")
+
+    def test_missing_host_results_are_search_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp)
+            report = rwr.resolve(str(root), "")
+        self.assertEqual(report["records"][0]["retrieval_status"], "search_required")
+        self.assertEqual(report["counts"]["retrieved"], 0)
 
 
 if __name__ == "__main__":
