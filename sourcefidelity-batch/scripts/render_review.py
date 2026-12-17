@@ -335,6 +335,7 @@ def hyperlink_scope_lines(summary):
              f"{counts['non_linkable']} excluded as non-linkable",
              f"{counts['non_permanent']} not permanent",
              f"{counts['record_only']} record-only",
+             *([f"{counts.get('invalid_identifier', 0)} invalid identifier"] if counts.get('invalid_identifier') else []),
              f"{counts['full_text']} full-text URL",
              f"{counts['unchecked']} unresolved by fetch",
              f"{counts['wrong_work']} wrong work",
@@ -895,6 +896,11 @@ def main():
     findings = reference_correspondence.apply_to_findings(findings, correspondence)
     findings = uncited_claims.annotate_findings(findings)
     findings, _chronology_changes = chronology.annotate_findings(findings, registry_early)
+    cached_report = link_states.load_cached_report(root, args.paper)
+    if cached_report:
+        rows = link_states.map_rows_to_references(
+            cached_report.get("rows", []), findings.get("references", []))
+        findings = link_states.apply_invalid_identifier_findings(findings, rows)
     validate(findings, inventory, task)
     if args.inventory:
         reconcile(findings, inventory)

@@ -275,6 +275,23 @@ def reference_entries(paragraphs):
     return entries
 
 
+def invalid_identifiers(entry_text):
+    """Malformed DOI/URL/ISBN-like identifiers supplied by the student (R154)."""
+    text = str(entry_text or "")
+    problems = []
+    for urn in re.findall(r"urn:isbn:[^\s,;)]+", text, re.I):
+        problems.append(f"malformed identifier URN: {urn}")
+    for raw in re.findall(r"doi:\s*[^\s,;)]+", text, re.I):
+        doi = re.sub(r"^doi:\s*", "", raw, flags=re.I)
+        if not DOI_RE.fullmatch(doi.rstrip(".,;")):
+            problems.append(f"malformed DOI: {raw}")
+    for raw in re.findall(r"\b10\.\d{1,3}/[^\s,;)]+", text):
+        problems.append(f"malformed DOI prefix: {raw}")
+    for raw in re.findall(r"https?://(?=[\s,;)]|$)", text, re.I):
+        problems.append(f"malformed URL: {raw}")
+    return list(dict.fromkeys(problems))
+
+
 def entry_urls(entry_text):
     """(urls, dois) found in a reference entry's text."""
     return extract_urls(entry_text), DOI_RE.findall(entry_text)
@@ -554,9 +571,13 @@ def audit(path, fetch=True, timeout=8, delay=0.0, wayback=False, jobs=6):
         locators = submitted_locators(entry)
         _, dois = entry_links(entry)
         link = locators[0]["url"] if locators else ""
-        state = classify_media_link(entry["text"], link)
-        rows.append({"id": f"R{number}", "entry": entry["text"][:110], "url": link,
+        invalid = invalid_identifiers(entry["text"]) if not link else []
+        state = "invalid_identifier" if invalid and not link else classify_media_link(entry["text"], link)
+        rows.append({"id": f"H{number}", "row_id": f"H{number}",
+                     "reference_id": entry.get("id", f"R{number}"),
+                     "entry": entry["text"][:110], "url": link,
                      "media": media_type(entry["text"]), "link_class": state,
+                     "invalid_identifier": invalid,
                      "fetch": None, "submitted_locators": locators,
                      "alternative_locations": [], "_entry_text": entry["text"], "_dois": dois})
 
@@ -564,6 +585,10 @@ def audit(path, fetch=True, timeout=8, delay=0.0, wayback=False, jobs=6):
         if row["link_class"] == "not-linkable":
             row["fetch"] = {"state": "not required", "status": None,
                             "detail": "traditional audio-visual media: no link expected"}
+            return row
+        if row["link_class"] == "invalid_identifier":
+            row["fetch"] = {"state": "invalid_identifier", "status": None,
+                            "detail": "; ".join(row.get("invalid_identifier") or [])}
             return row
         if not row["url"]:
             return row

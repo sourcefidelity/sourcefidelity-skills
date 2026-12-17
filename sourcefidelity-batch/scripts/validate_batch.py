@@ -114,7 +114,8 @@ def check_summary(path):
         else:
             counts = {}
             for name in ("absent", "non_linkable", "non_permanent", "record_only",
-                         "full_text", "unreachable", "blocked", "dead", "verified"):
+                         "full_text", "invalid_identifier", "unreachable", "blocked",
+                         "dead", "verified"):
                 value = links.get(name)
                 if value is None:
                     continue

@@ -34,8 +34,65 @@ import hyperlink_audit as ha  # noqa: E402
 import batch_paths  # noqa: E402
 
 STATES = ("absent", "non_linkable", "non_permanent", "record_only", "full_text",
-          "unreachable", "blocked", "dead", "verified", "wrong_work", "unchecked")
+          "invalid_identifier", "unreachable", "blocked", "dead", "verified",
+          "wrong_work", "unchecked")
 ENVIRONMENT = ("unreachable", "tls", "timeout")
+
+
+def _norm_entry(text):
+    return " ".join(str(text or "").split()).casefold()
+
+
+def map_rows_to_references(rows, references):
+    """R156: map H-namespace audit rows onto review reference IDs/source keys."""
+    refs = [ref for ref in (references or []) if isinstance(ref, dict)]
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        entry = _norm_entry(row.get("entry"))
+        url = str(row.get("url") or "")
+        match = None
+        for ref in refs:
+            verbatim = _norm_entry(ref.get("verbatim"))
+            if entry and verbatim and (verbatim.startswith(entry) or entry.startswith(verbatim)):
+                match = ref
+                break
+            if url and url in str(ref.get("verbatim") or "") + " " + str(ref.get("url") or ""):
+                match = ref
+                break
+        if match:
+            row["reference_id"] = match.get("id", row.get("reference_id", ""))
+            if match.get("source_key"):
+                row["source_key"] = match["source_key"]
+    return rows
+
+
+def apply_invalid_identifier_findings(findings, rows):
+    """R154: malformed DOI/URL raises Category A on the matched reference."""
+    updated = {**(findings or {})}
+    updated["references"] = [dict(ref) if isinstance(ref, dict) else ref
+                             for ref in (findings or {}).get("references", []) or []]
+    by_id = {ref.get("id"): ref for ref in updated["references"] if isinstance(ref, dict)}
+    for row in rows or []:
+        if not isinstance(row, dict) or row.get("link_class") not in ("invalid_identifier", "invalid-identifier"):
+            continue
+        ref = by_id.get(row.get("reference_id"))
+        if not ref:
+            continue
+        message = "invalid DOI/URL supplied"
+        apa = ref.get("apa")
+        if isinstance(apa, str):
+            apa = [apa] if apa else []
+        else:
+            apa = list(apa or [])
+        if message not in apa:
+            apa.append(message)
+        ref["apa"] = apa
+        categories = [part for part in str(ref.get("category") or "").replace(" ", "").split("+") if part]
+        if "A" not in categories:
+            categories.append("A")
+        ref["category"] = "+".join(dict.fromkeys(categories))
+    return updated
 
 
 def block_from_report(report):
@@ -53,6 +110,8 @@ def block_from_report(report):
             counts["non_permanent"] += 1
         elif state == "record-only":
             counts["record_only"] += 1
+        elif state == "invalid_identifier" or fetch == "invalid_identifier":
+            counts["invalid_identifier"] += 1
         elif state == "wrong-work":
             counts["wrong_work"] += 1
         elif state in ("full-text", "doi", "permanent"):

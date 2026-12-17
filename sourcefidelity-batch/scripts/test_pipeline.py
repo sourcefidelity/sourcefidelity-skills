@@ -12446,5 +12446,50 @@ class BalancedUrlTests(unittest.TestCase):
         self.assertEqual(result["rows"][0]["url"], "https://example.com/Film_(2024)")
 
 
+
+class LinkIdentifierTests(unittest.TestCase):
+    """R154/R156: malformed identifiers are Category A and rows map to refs."""
+
+    def test_malformed_identifiers_are_detected(self):
+        problems = ha.invalid_identifiers(
+            "Doe, J. (2020). Work. urn:isbn:1234567890 doi:10.12/abc")
+        self.assertTrue(any("urn:isbn" in item for item in problems))
+        self.assertTrue(any("malformed DOI" in item for item in problems))
+
+    def test_invalid_identifier_row_is_not_fetched_as_environment(self):
+        entry = {"id": "R1",
+                 "text": "Doe, J. (2020). Work. urn:isbn:1234567890", "links": []}
+        with mock.patch.object(ha, "paragraph_records", return_value=[]), \
+                mock.patch.object(ha, "reference_entries", return_value=[entry]), \
+                mock.patch.object(ha, "http_cache", None):
+            result = ha.audit("paper.docx", jobs=1)
+        row, = result["rows"]
+        self.assertEqual(row["id"], "H1")
+        self.assertEqual(row["link_class"], "invalid_identifier")
+        self.assertEqual(row["fetch"]["state"], "invalid_identifier")
+        self.assertEqual(ls.block_from_report(result)["invalid_identifier"], 1)
+
+    def test_rows_map_to_review_reference_ids_and_apply_a(self):
+        findings = {"references": [{"id": "R7", "source_key": "k",
+                                    "verbatim": "Doe, J. (2020). Work. urn:isbn:1234567890"}],
+                    "summary": {}}
+        rows = [{"id": "H1", "row_id": "H1", "reference_id": "R1",
+                 "entry": "Doe, J. (2020). Work. urn:isbn:1234567890",
+                 "url": "", "link_class": "invalid_identifier"}]
+        mapped = ls.map_rows_to_references(rows, findings["references"])
+        self.assertEqual(mapped[0]["reference_id"], "R7")
+        mapped[0]["source_key"] = "k"
+        updated = ls.apply_invalid_identifier_findings(findings, mapped)
+        ref = updated["references"][0]
+        self.assertEqual(ref["category"], "A")
+        self.assertIn("invalid DOI/URL supplied", ref["apa"])
+
+    def test_scope_line_reports_invalid_identifier(self):
+        line = rr.hyperlink_scope_lines({"hyperlinks": {
+            "dead": 0, "blocked": 0, "unreachable": 0, "record_only": 0,
+            "invalid_identifier": 1, "verified": 0, "hl_total": 0}})[0]
+        self.assertIn("1 invalid identifier", line)
+
+
 if __name__ == "__main__":
     unittest.main()
