@@ -259,6 +259,36 @@ def render_paper(root, pid):
                           check=False, capture_output=True, text=True)
 
 
+def _semantic_text(value):
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", str(value or "").casefold())).strip()
+
+
+def _existing_semantic_match(item, findings, existing_lines, existing_formatting):
+    """Return (kind, container) for a semantically equivalent existing finding."""
+    text = _semantic_text(item.get("text", ""))
+    if not text:
+        return None, None
+    for rec in existing_formatting:
+        kind_ok = rec.get("kind") == item.get("kind") or not rec.get("kind")
+        if (kind_ok and _semantic_text(rec.get("text")) == text
+                and rec.get("paragraph_id") == item.get("paragraph_id")):
+            return "formatting", rec
+    for line in existing_lines:
+        if text in _semantic_text(line):
+            return "summary", line
+    for container in (findings.get("occurrences") or []) + (findings.get("references") or []):
+        if not isinstance(container, dict):
+            continue
+        for field in ("academic_practice", "apa"):
+            values = container.get(field) or []
+            if isinstance(values, str):
+                values = [values]
+            for issue in values:
+                if text in _semantic_text(issue):
+                    return "issue", container
+    return None, None
+
+
 def dispose(pid, root, dry_run=False):
     work = pathlib.Path(root) / "_work" / pid
     block = read_block(root, pid)
@@ -269,10 +299,38 @@ def dispose(pid, root, dry_run=False):
     findings = json.loads(findings_path.read_text(encoding="utf-8"))
     words = _paragraph_words(root, pid)
     dispositions = findings.setdefault("formatting_dispositions", {})
+    summary = findings.setdefault("summary", {})
+    existing_lines = list(summary.get("category_a") or [])
+    formatting = findings.setdefault("formatting", [])
+    existing_formatting = [rec for rec in formatting if isinstance(rec, dict)]
     confirmed = collections.defaultdict(list)
+    already = {}
     for item in candidates:
         fid = item.get("id")
         kind = item.get("kind", "")
+        if kind in ("body-title-roman", "reference-hanging-indent-absent",
+                    "reference-heading-wording"):
+            match_kind, container = _existing_semantic_match(
+                item, findings, existing_lines, existing_formatting)
+            if match_kind:
+                already[fid] = (match_kind, container)
+    for item in candidates:
+        fid = item.get("id")
+        kind = item.get("kind", "")
+        if fid in already:
+            match_kind, container = already[fid]
+            if match_kind == "formatting":
+                dispositions[fid] = {
+                    "disposition": "merged_into", "merged_into": container.get("id", ""),
+                    "reason": "equivalent formatting finding already recorded"}
+                locators = container.setdefault("locators", [])
+                if item.get("paragraph_id") and item["paragraph_id"] not in locators:
+                    locators.append(item["paragraph_id"])
+            else:
+                dispositions[fid] = {
+                    "disposition": "already_reported", "category": "A",
+                    "reason": "equivalent formatting finding already reported"}
+            continue
         if kind == "body-title-roman":
             if item.get("paragraph_id") == "P1":
                 dispositions[fid] = {"disposition": "rejected",
@@ -295,11 +353,9 @@ def dispose(pid, root, dry_run=False):
         else:
             dispositions[fid] = {"disposition": "rejected",
                                  "reason": "element-level review required; not confirmed deterministically"}
-    summary = findings.setdefault("summary", {})
     existing = list(summary.get("category_a") or [])
     additions = []
     lines_by_key = {}
-    formatting = findings.setdefault("formatting", [])
     for (kind, text), paragraphs in confirmed.items():
         if kind == "title":
             where = ", ".join(sorted(set(paragraphs)))
@@ -317,6 +373,8 @@ def dispose(pid, root, dry_run=False):
     summary["category_a"] = existing
     for item in candidates:
         fid = item.get("id")
+        if fid in already:
+            continue
         disposition = dispositions.get(fid, {})
         line = ""
         if item.get("kind") == "body-title-roman" and disposition.get("category") == "A":
@@ -325,7 +383,8 @@ def dispose(pid, root, dry_run=False):
             line = lines_by_key.get(("indent", ""), "")
         elif item.get("kind") == "reference-heading-wording" and disposition.get("category") == "A":
             line = lines_by_key.get(("heading", item.get("text", "")), "")
-        formatting.append({"id": fid, "category": "A" if line else "none",
+        formatting.append({"id": fid, "kind": item.get("kind", ""),
+                           "category": "A" if line else "none",
                            "issue_type": line or item.get("kind", ""),
                            "paragraph_id": item.get("paragraph_id", ""),
                            "text": item.get("text", ""), "disposition": disposition})

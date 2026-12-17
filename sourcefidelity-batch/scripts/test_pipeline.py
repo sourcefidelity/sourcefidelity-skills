@@ -12257,5 +12257,95 @@ class TitleScopeTests(unittest.TestCase):
         self.assertEqual(len(body), 1)
 
 
+
+class FormattingDedupTests(unittest.TestCase):
+    """R169: semantic formatting dedupe and idempotent reruns."""
+
+    def _setup(self, findings):
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        work = root / "_work" / "P1"
+        work.mkdir(parents=True)
+        (work / "formatting.json").write_text(json.dumps({"candidates": [{
+            "id": "F1", "kind": "body-title-roman", "paragraph_id": "P2",
+            "text": "The Matrix", "observed": "roman"}]}), encoding="utf-8")
+        (work / "findings.json").write_text(json.dumps(findings), encoding="utf-8")
+        (work / "candidates.json").write_text(json.dumps({"paragraphs": [
+            {"id": "P2", "text": "The film The Matrix is discussed at length in this detailed paragraph today."}]}),
+            encoding="utf-8")
+        return tmp, root, work
+
+    def _dispose(self, root):
+        with mock.patch.object(formatting, "render_paper",
+                               return_value=type("P", (), {"returncode": 0,
+                                                          "stderr": "", "stdout": ""})()):
+            return fap.dispose("P1", str(root), dry_run=False)
+
+    def test_manual_body_title_line_is_not_duplicated(self):
+        tmp, root, work = self._setup({
+            "works": [], "summary": {"category_a": ["Body title not italicised: “The Matrix” (P2)"]}})
+        try:
+            self._dispose(root)
+            findings = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        finally:
+            tmp.cleanup()
+        self.assertEqual(len(findings["summary"]["category_a"]), 1)
+        self.assertFalse(findings.get("formatting"))
+        self.assertEqual(findings["formatting_dispositions"]["F1"]["disposition"], "already_reported")
+
+    def test_rerun_is_idempotent(self):
+        tmp, root, work = self._setup({"works": [], "summary": {"category_a": []}})
+        try:
+            self._dispose(root)
+            self._dispose(root)
+            findings = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        finally:
+            tmp.cleanup()
+        self.assertEqual(len(findings["summary"]["category_a"]), 1)
+        self.assertEqual(len(findings["formatting"]), 1)
+        self.assertEqual(findings["formatting_dispositions"]["F1"]["disposition"], "merged_into")
+
+    def test_existing_formatting_record_is_merged_not_duplicated(self):
+        tmp, root, work = self._setup({
+            "works": [], "summary": {"category_a": ["Body title not italicised: “The Matrix” (P2)"]},
+            "formatting": [{"id": "F0", "kind": "body-title-roman",
+                            "paragraph_id": "P2", "text": "The Matrix"}]})
+        try:
+            self._dispose(root)
+            findings = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        finally:
+            tmp.cleanup()
+        self.assertEqual(len(findings["formatting"]), 1)
+        self.assertEqual(findings["formatting_dispositions"]["F1"]["disposition"], "merged_into")
+        self.assertEqual(findings["formatting_dispositions"]["F1"]["merged_into"], "F0")
+
+    def test_occurrence_issue_text_prevents_duplicate(self):
+        tmp, root, work = self._setup({
+            "works": [], "summary": {"category_a": []},
+            "occurrences": [{"id": "C1", "academic_practice": [
+                'Body title not italicised: "The Matrix"']}]})
+        try:
+            self._dispose(root)
+            findings = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        finally:
+            tmp.cleanup()
+        self.assertFalse(findings.get("formatting"))
+        self.assertEqual(findings["formatting_dispositions"]["F1"]["disposition"], "already_reported")
+
+    def test_validator_warns_on_duplicate_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (work / "formatting.json").write_text(json.dumps({"candidates": [{
+                "id": "F1", "kind": "reference-hanging-indent-absent"}]}), encoding="utf-8")
+            (work / "findings.json").write_text(json.dumps({
+                "formatting_dispositions": {"F1": {"disposition": "confirmed"}},
+                "summary": {"category_a": ["Body title not italicised: “A”", "body title not italicised: “A”"]}}),
+                encoding="utf-8")
+            warns = vb.check_formatting(str(root), "P1")
+        self.assertTrue(any("duplicate normalized" in warning for warning in warns))
+
+
 if __name__ == "__main__":
     unittest.main()

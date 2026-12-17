@@ -26,6 +26,7 @@ import formatting  # noqa: E402
 import uncited_adjudicate  # noqa: E402
 import json
 import os
+import re
 import sys
 
 
@@ -263,6 +264,22 @@ def check_formatting(root, pid):
         if analysed:
             warns.append("formatting audit ran before worker findings; body-title "
                          "check was skipped and must be rerun")
+    lines = [re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", str(line).casefold())).strip()
+             for line in (findings.get("summary") or {}).get("category_a") or []]
+    duplicates = sorted({line for line in lines if line and lines.count(line) > 1})
+    if duplicates:
+        warns.append(f"duplicate normalized Category A summary line(s): {len(duplicates)}")
+    seen_records = set()
+    for rec in findings.get("formatting") or []:
+        if not isinstance(rec, dict):
+            continue
+        key = (rec.get("kind"), re.sub(r"\s+", " ",
+               re.sub(r"[^a-z0-9]+", " ", str(rec.get("text") or "").casefold())).strip(),
+               rec.get("paragraph_id"))
+        if key in seen_records:
+            warns.append("duplicate formatting record for the same title/locator")
+            break
+        seen_records.add(key)
     return warns
 def check_reference_correspondence(root, pid, summary):
     """R152: audit parity for uncited references and missing-reference citations."""
