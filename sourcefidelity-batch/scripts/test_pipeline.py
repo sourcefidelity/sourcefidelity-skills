@@ -111,6 +111,9 @@ from sourcefidelity_core import recovery as core_recovery  # noqa: E402
 from sourcefidelity_core import citation_scope as core_citation_scope  # noqa: E402
 from sourcefidelity_core import claim_index as core_claim_index  # noqa: E402
 from sourcefidelity_core import contracts as core_contracts  # noqa: E402
+from sourcefidelity_core import host_search as core_host_search  # noqa: E402
+from sourcefidelity_core import link_state as core_link_state  # noqa: E402
+from sourcefidelity_core import work_identity as core_work_identity  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -10961,6 +10964,118 @@ class IntegrationContractTests(unittest.TestCase):
                     "value": "scene", "polarity": "negative"}
         self.assertNotEqual(core_claim_index.claim_key(positive),
                             core_claim_index.claim_key(negative))
+
+
+
+class IdentityLinkSearchContractTests(unittest.TestCase):
+    """R183/R184/R185: work identity, link reconciliation and host search."""
+
+    def test_work_identity_merges_aliases_and_normalizes_doi(self):
+        one = core_work_identity.build_work_identity(
+            ["R1"], doi="https://doi.org/10.1234/ABC.1", title="A Title",
+            author="Smith", year=2020)
+        two = core_work_identity.build_work_identity(
+            ["R2"], doi="doi:10.1234/abc.1", title="A Title", author="Smith", year=2020)
+        self.assertEqual(one["work_id"], "doi:10.1234/abc.1")
+        merged = core_work_identity.merge_work_identities(one, two)
+        self.assertTrue(merged["merged"])
+        self.assertEqual(merged["identity"]["citation_keys"], ["R1", "R2"])
+        self.assertEqual(core_work_identity.citation_map([merged["identity"]])["R2"], one["work_id"])
+
+    def test_work_identity_conflicts_do_not_merge(self):
+        one = core_work_identity.build_work_identity(["R1"], doi="10.1234/a")
+        two = core_work_identity.build_work_identity(["R2"], doi="10.1234/b")
+        self.assertFalse(core_work_identity.merge_work_identities(one, two)["merged"])
+
+    def test_different_editions_do_not_merge(self):
+        one = core_work_identity.build_work_identity(
+            ["R1"], title="A Book", author="Smith", year=2020,
+            edition="first edition")
+        two = core_work_identity.build_work_identity(
+            ["R2"], title="A Book", author="Smith", year=2024,
+            edition="second edition")
+        self.assertFalse(core_work_identity.merge_work_identities(one, two)["merged"])
+
+    def test_crossref_chooser_is_record_only_not_dead(self):
+        result = core_link_state.reconcile([{
+            "row_id": "row-1", "reference_id": "R1",
+            "link_class": "doi", "doi_state": "crossref_chooser",
+            "url": "https://doi.org/10.1234/x"}])
+        counts = result["counts"]
+        self.assertEqual(counts["record_only"], 1)
+        self.assertEqual(counts["dead"], 0)
+
+    def test_dead_and_blocked_archive_counts_keep_primary_state(self):
+        rows = [
+            {"row_id": "1", "reference_id": "R1", "link_class": "full-text",
+             "fetch_state": "dead", "http_status": "404",
+             "archive_url": "https://web.archive.org/x"},
+            {"row_id": "2", "reference_id": "R2", "link_class": "full-text",
+             "fetch_state": "dead", "http_status": "404"},
+            {"row_id": "3", "reference_id": "R3", "link_class": "full-text",
+             "fetch_state": "blocked", "archive_url": "https://web.archive.org/y"},
+            {"row_id": "4", "reference_id": "R4", "link_class": "full-text",
+             "fetch_state": "blocked"},
+        ]
+        counts = core_link_state.reconcile(rows)["counts"]
+        self.assertEqual(counts["dead"], 2)
+        self.assertEqual(counts["blocked"], 2)
+        self.assertEqual(counts["dead_with_archive"], 1)
+        self.assertEqual(counts["dead_without_archive"], 1)
+        self.assertEqual(counts["blocked_with_archive"], 1)
+        self.assertEqual(counts["blocked_without_archive"], 1)
+
+    def test_invalid_identifier_and_wrong_work_are_distinct(self):
+        counts = core_link_state.reconcile([
+            {"row_id": "1", "reference_id": "R1", "invalid_identifier": True},
+            {"row_id": "2", "reference_id": "R2", "link_class": "wrong-work"},
+        ])["counts"]
+        self.assertEqual(counts["invalid_identifier"], 1)
+        self.assertEqual(counts["wrong_work"], 1)
+
+    def _all_queries(self, state="no_match"):
+        return [{"kind": kind, "state": state, "candidates": []}
+                for kind in core_host_search.REQUIRED_QUERIES]
+
+    def test_host_search_complete_no_match(self):
+        citation = {"title": "A Report", "author": "Smith", "year": "2024",
+                    "url": "https://example.com/report"}
+        record = core_host_search.evaluate_search(citation, self._all_queries())
+        self.assertEqual(record["state"], "no_match")
+        self.assertTrue(core_host_search.is_complete(record))
+
+    def test_host_search_missing_query_is_incomplete(self):
+        citation = {"title": "A Report", "author": "Smith", "year": "2024"}
+        results = self._all_queries()[:3]
+        record = core_host_search.evaluate_search(citation, results)
+        self.assertEqual(record["state"], "incomplete")
+        self.assertFalse(core_host_search.is_complete(record))
+
+    def test_host_search_blocked_route_is_not_no_match(self):
+        citation = {"title": "A Report", "author": "Smith", "year": "2024"}
+        results = self._all_queries()
+        results[-1]["state"] = "blocked"
+        record = core_host_search.evaluate_search(citation, results)
+        self.assertEqual(record["state"], "blocked")
+        self.assertFalse(core_host_search.is_complete(record))
+
+    def test_host_search_title_match_requires_author_and_year(self):
+        citation = {"title": "A Report", "author": "Smith", "year": "2024"}
+        results = self._all_queries()
+        results[0] = {"kind": "exact_title", "state": "match",
+                      "candidates": [{"title": "A Report", "author": "Jones", "year": "2024"}]}
+        record = core_host_search.evaluate_search(citation, results)
+        self.assertEqual(record["state"], "no_match")
+        self.assertNotEqual(record["candidates"][0]["reasons"], [])
+
+    def test_host_search_full_match(self):
+        citation = {"title": "A Report", "author": "Smith", "year": "2024"}
+        results = self._all_queries()
+        results[0] = {"kind": "exact_title", "state": "match",
+                      "candidates": [{"title": "A Report", "author": "Smith", "year": "2024"}]}
+        record = core_host_search.evaluate_search(citation, results)
+        self.assertEqual(record["state"], "match")
+        self.assertTrue(core_host_search.is_complete(record))
 
 
 if __name__ == "__main__":
