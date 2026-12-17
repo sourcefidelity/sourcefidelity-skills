@@ -11622,5 +11622,44 @@ class ContinuationTaskTests(unittest.TestCase):
         self.assertEqual(row["continuation_evidence"], ["source evidence"])
 
 
+
+class OpenSourceRetryTests(unittest.TestCase):
+    """R203/R192: transient open-source failures are retried within the cap."""
+
+    def _root(self, tmp, attempts):
+        root = Path(tmp)
+        (root / "_work").mkdir(parents=True)
+        (root / "source_registry.json").write_text(json.dumps({"works": {
+            "k": {"identity": {"title": "A title", "author": "Doe", "year": "2020"},
+                  "citation_count": 1}}}), encoding="utf-8")
+        (root / "_work" / "open_sources.json").write_text(json.dumps({
+            "k": {"classification": "unavailable", "limitation": "HTTP 403 blocked",
+                  "attempts": attempts}}), encoding="utf-8")
+        return root
+
+    def test_transient_failure_is_retried_and_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp, 1)
+            with mock.patch.object(fos, "resolve", return_value={
+                    "provider": "openalex", "access_url": "https://example.test/pdf",
+                    "classification": "full_text", "text": "Full source text " * 50}):
+                result = fos.collect(tmp, workers=1)
+            index = json.loads((root / "_work" / "open_sources.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["eligible"], 1)
+        self.assertEqual(result["open_text"], 1)
+        self.assertEqual(result["retryable"], 1)
+        self.assertEqual(index["k"]["classification"], "full_text")
+
+    def test_retry_cap_stops_repeated_transient_failures(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp, 2)
+            with mock.patch.object(fos, "resolve", return_value={
+                    "provider": "", "access_url": "", "limitation": "HTTP 403 blocked"}):
+                result = fos.collect(tmp, workers=1)
+        self.assertEqual(result["eligible"], 0)
+        self.assertEqual(result["processed"], 0)
+        self.assertEqual(result["retryable"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -31,7 +31,11 @@ from retrieval import providers, transport  # noqa: E402
 REVIEW = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sourcefidelity-review", "scripts")
 if REVIEW not in sys.path:
     sys.path.insert(0, REVIEW)
+SHARED = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sourcefidelity-shared")
+if SHARED not in sys.path:
+    sys.path.insert(0, SHARED)
 import resolve_dois  # noqa: E402
+from sourcefidelity_core import acquisition as core_acquisition  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -281,6 +285,15 @@ def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
     index = load(index_path, {})
     if not isinstance(index, dict):
         index = {}
+    retry_keys = {
+        key for key, entry in index.items()
+        if isinstance(entry, dict)
+        and str(entry.get("classification") or "") == "unavailable"
+        and core_acquisition.failure_class(
+            entry.get("http_status"), entry.get("limitation", ""),
+            entry.get("fetch_state", "")) == "transient"
+        and int(entry.get("attempts") or 1) < core_acquisition.MAX_TRANSIENT_ATTEMPTS
+    }
     eligible = []
     uncited = 0
     for key, record in works.items():
@@ -293,7 +306,7 @@ def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
         if (record.get("selected_representation") or record.get("supplied_file")
                 or record.get("extraction")):
             continue
-        if key in index:
+        if key in index and key not in retry_keys:
             continue
         if not identity_of(record)["title"]:
             continue
@@ -324,20 +337,28 @@ def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
                     result = {"provider": "", "access_url": "",
                               "limitation": type(exc).__name__}
                 if result.get("text"):
+                    prior_attempts = int((index.get(key) or {}).get("attempts") or 0)
                     index[key] = store_text(root, key, result["provider"],
                                             result["access_url"], result["text"],
                                             result["classification"])
+                    index[key]["attempts"] = prior_attempts
                     found += 1
                 else:
+                    limitation = result.get("limitation", "")
                     index[key] = {"provider": result.get("provider", ""),
                                   "access_url": result.get("access_url", ""),
                                   "classification": "unavailable",
-                                  "limitation": result.get("limitation", "")}
+                                  "limitation": limitation,
+                                  "attempts": int((index.get(key) or {}).get("attempts") or 0) + 1,
+                                  "failure_class": core_acquisition.failure_class(
+                                      result.get("http_status"), limitation,
+                                      result.get("fetch_state", ""))}
                     limited += 1
                 processed += 1
         with open(index_path, "w", encoding="utf-8") as handle:
             json.dump(index, handle, ensure_ascii=False, indent=1)
     result = {"works": len(works), "eligible": len(eligible),
+              "retryable": len(retry_keys),
               "processed": processed, "open_text": found, "limited": limited,
               "uncited_skipped": uncited, "dry_run": dry_run,
               "workers": workers, "slice_size": slice_size,
