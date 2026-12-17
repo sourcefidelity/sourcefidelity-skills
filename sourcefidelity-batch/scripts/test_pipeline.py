@@ -13036,6 +13036,20 @@ class WebReferenceResolutionTests(unittest.TestCase):
         self.assertEqual(report["records"][0]["retrieval_status"], "ambiguous_or_rejected")
         self.assertEqual(registry["works"]["k"]["identity"]["url"], "")
 
+    def test_hidden_link_is_recovered_by_search(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._root(tmp)
+            host = self._host_request(tmp, [
+                {"url": "https://canada.example/hidden-report", "title": "A report on media policy",
+                 "author": "Smith", "year": "2024"}])
+            with mock.patch.object(rwr.fws, "fetch_urls") as fetched, \
+                    mock.patch.object(rwr.web_cache, "text_for",
+                                      return_value=("full text", {"classification": "full_text"})):
+                report = rwr.resolve(str(root), host)
+        self.assertEqual(report["counts"]["retrieved"], 1)
+        self.assertEqual(report["counts"]["identified"], 1)
+        self.assertTrue(fetched.called)
+
     def test_missing_host_results_are_search_required(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._root(tmp)

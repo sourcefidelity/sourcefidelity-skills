@@ -117,13 +117,24 @@ def resolve(root, host_search="", dry_run=False):
             return sorted(accepted_urls.values())
 
         registry_store.mutate(root, update)
+    statuses = [row["retrieval_status"] for row in records]
+    ranked_statuses = [item.get("status") for row in records
+                       for item in (row.get("ranked") or [])]
     report = {"schema": VERSION, "records": records,
               "counts": {
                   "planned": len(works_plan),
                   "accepted": len(accepted_urls),
-                  "retrieved": sum(1 for row in records if row["retrieval_status"] == "retrieved"),
-                  "unresolved": sum(1 for row in records
-                                    if row["retrieval_status"] not in ("retrieved", "accepted_dry_run"))}}
+                  "identified": sum(1 for status in statuses
+                                    if status in ("accepted", "retrieved", "accepted_dry_run")),
+                  "retrieved": sum(1 for status in statuses if status == "retrieved"),
+                  "blocked": sum(1 for status in statuses
+                                 if status in ("blocked", "limited", "access_blocked")),
+                  "ambiguous": sum(1 for status in statuses if status == "ambiguous_or_rejected"),
+                  "reposted": sum(1 for status in ranked_statuses if status == "alternate_repost"),
+                  "rejected": sum(1 for status in ranked_statuses if status == "rejected"),
+                  "search_required": sum(1 for status in statuses if status == "search_required"),
+                  "unresolved": sum(1 for status in statuses
+                                    if status not in ("retrieved", "accepted_dry_run"))}}
     path = os.path.join(root, "_work", "web-resolution.json")
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(report, handle, ensure_ascii=False, indent=1)
