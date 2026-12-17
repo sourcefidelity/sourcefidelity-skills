@@ -11553,5 +11553,74 @@ class ContinuationVerificationTests(unittest.TestCase):
             self.assertEqual(updated[0]["continuation_result"], expected)
 
 
+
+class ContinuationTaskTests(unittest.TestCase):
+    """R149/R171: continuation evidence reaches task.json and adjudication packets."""
+
+    def test_make_task_builds_full_source_continuation_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            first = "The manga began in 1994, the anime in 1996, and the films in 1997."
+            text = (first + " The press release describes a continuing investigation (TMS, 2025).")
+            source = root / "source.txt"
+            source.write_text("About Detective Conan: 1994 manga; 1996 anime; 1997 films.",
+                              encoding="utf-8")
+            paragraph = {"id": "P1", "text": text, "words": len(text.split())}
+            citation = {"id": "X1", "paragraph_id": "P1", "marker": "(TMS, 2025)",
+                        "sentence": "The press release describes a continuing investigation (TMS, 2025).",
+                        "start": text.index("(TMS, 2025)"), "end": len(text), "year": "2025",
+                        "cited_r_ids": ["R1"]}
+            reference = {"id": "R1", "verbatim": "TMS. (2025). Press release."}
+            uncited = [{"id": "U1", "paragraph_id": "P1", "text": first,
+                        "start": 0, "end": len(first), "signals": ["fact"]}]
+            (work / "candidates.json").write_text(json.dumps({
+                "paragraphs": [paragraph], "citations": [citation],
+                "references": [reference], "uncited_candidates": uncited}),
+                encoding="utf-8")
+            (root / "source_registry.json").write_text(json.dumps({"works": {
+                "source-1": {"identity": {"verbatim": reference["verbatim"],
+                                           "author": "TMS", "year": "2025",
+                                           "title": "Press release"},
+                             "extraction": str(source)}}}), encoding="utf-8")
+            with mock.patch.object(sys, "argv", ["make_task.py", "--batch", tmp,
+                                                  "--paper", "P1", "--max-hits", "1"]),                     redirect_stdout(io.StringIO()):
+                mt.main()
+            task = json.loads((work / "task.json").read_text(encoding="utf-8"))
+            data = task["continuation"]
+        self.assertEqual(data["counts"]["covered"], 1)
+        self.assertEqual(data["by_u"]["U1"]["continuation_result"], "covered")
+        self.assertEqual(data["checks"][0]["direction"], "u_to_following_citation")
+        self.assertTrue(any("1994" in evidence for evidence in data["by_u"]["U1"]["continuation_evidence"]))
+
+    def test_packet_carries_continuation_result_and_suggested_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "P1").mkdir()
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (work / "candidates.json").write_text(json.dumps({
+                "paragraphs": [{"id": "P1", "text": "A claim. A cited sentence."}],
+                "citations": [{"id": "X1", "paragraph_id": "P1", "marker": "(A, 2020)"}],
+                "uncited_candidates": [{"id": "U1", "paragraph_id": "P1",
+                                         "text": "A claim.", "signals": ["fact"]}]}),
+                encoding="utf-8")
+            (work / "task.json").write_text(json.dumps({"continuation": {"by_u": {
+                "U1": {"u_id": "U1", "continuation_result": "covered",
+                       "continuation_evidence": ["source evidence"],
+                       "checks": [{"check_id": "U1:check", "direction": "u_to_following_citation",
+                                   "state": "covered"}]}}}}), encoding="utf-8")
+            out = os.path.join(tmp, "packets")
+            with contextlib.redirect_stdout(io.StringIO()):
+                ua.emit(root, out, keys=["P1"])
+            with open(os.path.join(out, "P1.json"), encoding="utf-8") as handle:
+                packet = json.load(handle)
+            row = packet["candidates"][0]
+        self.assertEqual(row["continuation_result"], "covered")
+        self.assertEqual(row["suggested"], "merged")
+        self.assertEqual(row["continuation_evidence"], ["source evidence"])
+
+
 if __name__ == "__main__":
     unittest.main()

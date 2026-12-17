@@ -23,6 +23,7 @@ _STOP = {
     "also", "more", "most", "such", "than", "then", "only", "over", "under",
     "between", "through", "during", "within", "without", "against", "because",
     "however", "although", "while", "whereas", "therefore", "thus", "film",
+    "the", "and", "but", "for", "not", "are", "was", "its",
 }
 
 
@@ -36,7 +37,7 @@ def claim_terms(text):
     anchors = []
     for pattern in (_YEAR, _MONEY, _NUMBER):
         for match in pattern.finditer(raw):
-            value = match.group(0).strip()
+            value = match.group(0).strip().strip(".,;:()")
             if value and value not in anchors:
                 anchors.append(value)
     for match in _PROPER.finditer(raw):

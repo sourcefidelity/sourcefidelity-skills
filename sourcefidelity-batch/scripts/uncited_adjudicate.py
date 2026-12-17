@@ -82,11 +82,25 @@ def emit(root, out, keys=()):
         data, grouped = load_candidates(cand_path)
         paragraphs = {p.get("id"): p.get("text", "") for p in data.get("paragraphs", [])}
         citations = data.get("citations", [])
+        task_path = root / "_work" / folder.name / "task.json"
+        continuation = {}
+        try:
+            task = json.loads(task_path.read_text(encoding="utf-8"))
+            continuation = (task.get("continuation") or {}).get("by_u") or {}
+        except (OSError, ValueError):
+            continuation = {}
         rows = candidate_rows(grouped)
         pending = []
         for row in rows:
             item = grouped[row["paragraph_id"]][int(row["key"].split(":")[1])]
             row["suggested"] = suggested_disposition(row)
+            cont = continuation.get(row.get("id") or "")
+            if cont:
+                row["continuation_result"] = cont.get("continuation_result", "")
+                row["continuation_evidence"] = cont.get("continuation_evidence", [])
+                row["continuation_checks"] = cont.get("checks", [])
+                if cont.get("continuation_result") == "covered":
+                    row["suggested"] = "merged"
             row["paragraph"] = paragraphs.get(row["paragraph_id"], "")
             row["citations"] = [
                 {"id": c.get("id"), "marker": c.get("marker"),

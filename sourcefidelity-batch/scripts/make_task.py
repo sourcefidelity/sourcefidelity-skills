@@ -37,6 +37,12 @@ from sourcefidelity_core.search_normalize import (  # noqa: E402
 )
 from sourcefidelity_core import source_index  # noqa: E402
 from sourcefidelity_core import window_cache  # noqa: E402
+from sourcefidelity_core.citation_scope import build_scopes as build_citation_scopes  # noqa: E402
+from sourcefidelity_core.continuation import (  # noqa: E402
+    apply_results as apply_continuation_results,
+    build_checks as build_continuation_checks,
+    verify_checks as verify_continuation_checks,
+)
 import source_registry  # noqa: E402
 import web_cache  # noqa: E402
 
@@ -661,6 +667,83 @@ def attach_web_sources(root, sources):
             source["open_provider"] = "web"
 
 
+def build_continuation_data(root, cand, sources):
+    """R149/R171: verify uncited candidates against full cited source text.
+
+    This is preparation only: it attaches evidence and dispositions to the
+    task so workers cannot miss a lexically dissimilar or preceding citation.
+    """
+    citations = cand.get("citations", [])
+    paragraphs = cand.get("paragraphs", [])
+    uncited = cand.get("uncited_candidates", [])
+    scopes = []
+    for paragraph in paragraphs:
+        pcits = [c for c in citations if c.get("paragraph_id") == paragraph.get("id")]
+        if pcits:
+            scopes.append(build_citation_scopes(paragraph.get("text", ""), pcits,
+                                                paragraph.get("id", "")))
+    citation_sources = {}
+    for cit in citations:
+        keys = []
+        for rid in cit.get("likely_r_ids") or []:
+            src = sources.get(rid) or {}
+            key = src.get("source_key") or rid
+            if key and key not in keys:
+                keys.append(key)
+        citation_sources[cit.get("id", "")] = keys
+    checks = build_continuation_checks(scopes, uncited, citation_sources)
+    if not checks:
+        return {"schema": "continuation-v1", "checks": [], "uncited": [],
+                "by_u": {}, "counts": {"covered": 0, "new_content": 0,
+                                        "unresolved": 0, "no_adjacent_citation": len(uncited)}}
+    source_texts = {}
+    for cit in citations:
+        cid = cit.get("id", "")
+        texts = []
+        for rid in cit.get("likely_r_ids") or []:
+            src = sources.get(rid) or {}
+            key = src.get("source_key") or rid
+            path = src.get("extraction") or src.get("open_text")
+            if not path or not os.path.exists(path):
+                continue
+            text = load_continuation_text(path)
+            if not text:
+                continue
+            source_texts[key] = text
+            source_texts[rid] = text
+            texts.append(text)
+        if texts:
+            source_texts[cid] = texts
+    results = verify_continuation_checks(checks, source_texts)
+    updated = apply_continuation_results(uncited, results)
+    by_u = {}
+    counts = {"covered": 0, "new_content": 0, "unresolved": 0,
+              "no_adjacent_citation": 0}
+    for row in updated:
+        uid = str(row.get("id") or row.get("u_id") or "")
+        result = row.get("continuation_result", "no_adjacent_citation")
+        counts[result] = counts.get(result, 0) + 1
+        by_u[uid] = {
+            "u_id": uid,
+            "continuation_result": result,
+            "continuation_evidence": row.get("continuation_evidence", []),
+            "checks": [{k: check.get(k) for k in
+                        ("check_id", "direction", "citation_ids", "source_keys",
+                         "state", "reason", "evidence", "source_checked", "missing_sources")}
+                       for check in row.get("continuation_checks", [])],
+        }
+    return {"schema": "continuation-v1", "checks": checks, "uncited": updated,
+            "by_u": by_u, "counts": counts}
+
+
+def load_continuation_text(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
 def extraction_mismatch(source):
     """True when a supplied extraction does not cover a chapter's cited pages."""
     extraction = source.get("extraction") or ""
@@ -928,6 +1011,7 @@ def main():
             summary.update(next(iter(per_ref.values())))
         window_status[cit["id"]] = summary
 
+    continuation = build_continuation_data(root, cand, sources)
     task = {
         "paper_id": args.paper,
         "paper_path": cand.get("paper_path", ""),
@@ -943,6 +1027,7 @@ def main():
         "ambiguity": cand.get("ambiguity", {}),
         "sources": sources,
         "uncited_screen": load(os.path.join(work, "uncited-screen.json"), {}),
+        "continuation": continuation,
         "formatting": load(os.path.join(work, "formatting.json"), {}),
         "windows": windows_by_c,
         "window_status": window_status,
