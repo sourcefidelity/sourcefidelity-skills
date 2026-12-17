@@ -68,6 +68,35 @@ def artifact_parity_errors(findings, summary):
     return errors
 
 
+def link_reconciliation_errors(summary):
+    """Check link-count parity between raw archive subsets and references (R172)."""
+    errors = []
+    links = (summary or {}).get("hyperlinks")
+    if not isinstance(links, dict):
+        return errors
+    for state in ("dead", "blocked", "unreachable"):
+        with_archive = links.get(f"{state}_with_archive")
+        without_archive = links.get(f"{state}_without_archive")
+        if with_archive is None and without_archive is None:
+            continue
+        primary = links.get(state)
+        if not isinstance(with_archive, int) or not isinstance(without_archive, int):
+            errors.append(f"hyperlinks.{state}: archive subsets must both be integers")
+        elif isinstance(primary, int) and with_archive + without_archive != primary:
+            errors.append(
+                f"hyperlinks.{state}: {state}_with_archive + {state}_without_archive "
+                f"({with_archive + without_archive}) != {primary}")
+    refs = (summary or {}).get("references")
+    ref_links = refs.get("link_states") if isinstance(refs, dict) else None
+    if isinstance(ref_links, dict):
+        for key, value in ref_links.items():
+            if key == "hl_total" or key.startswith(("dead_", "blocked_", "unreachable_")):
+                continue
+            if key in links and links.get(key) != value:
+                errors.append(f"references.link_states.{key} {value} != hyperlinks.{key} {links.get(key)}")
+    return errors
+
+
 def check_summary(path):
     errs, warns = [], []
     try:
@@ -104,6 +133,8 @@ def check_summary(path):
                 if total < expected:
                     errs.append(f"hyperlinks.hl_total {total} is below "
                                 f"non_permanent+wrong_work {expected}")
+            if isinstance(links, dict):
+                errs.extend(link_reconciliation_errors(d))
     if d.get("schema_version") not in ("2", "3", "4", "5"):
         warns.append(f"schema_version {d.get('schema_version')!r} is not known")
     wc = d.get("word_counts") or {}

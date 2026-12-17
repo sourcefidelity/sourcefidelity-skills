@@ -127,6 +127,24 @@ def write(work_dir, report, block):
     return path
 
 
+def load_cached_report(root, paper_id):
+    """The raw cached audit report (rows plus metadata) when one exists."""
+    work = batch_paths.paper_folder(os.path.join(root, "_work"), paper_id)
+    paths = [os.path.join(work, "hyperlinks.json"),
+             os.path.join(work, "hyperlink-audit.json")]
+    if paper_id == "paper":
+        paths.append(os.path.join(root, "_work", "hyperlink-audit.json"))
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and isinstance(data.get("rows"), list):
+            return data
+    return None
+
+
 def load_cached(root, paper_id):
     """Classified observations from either workflow's saved audit."""
     work = batch_paths.paper_folder(os.path.join(root, "_work"), paper_id)
@@ -147,6 +165,17 @@ def load_cached(root, paper_id):
         if isinstance(data.get("hyperlinks"), dict):
             return data["hyperlinks"]
     return None
+
+
+def reconcile_folder(root, folder, paper_id):
+    """Recompute summary/review link states from the cached raw audit rows."""
+    report = load_cached_report(root, paper_id)
+    if report is None:
+        return []
+    block = block_from_report(report)
+    if not block:
+        return []
+    return refresh(folder, block)
 
 
 def update_scope(text, line):
@@ -196,7 +225,8 @@ def refresh(folder, block):
     except Exception:  # noqa: BLE001
         lines = []
     if lines:
-        text = open(review_path, encoding="utf-8").read()
+        with open(review_path, encoding="utf-8") as handle:
+            text = handle.read()
         text = update_scope(text, lines[0])
         with open(review_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)

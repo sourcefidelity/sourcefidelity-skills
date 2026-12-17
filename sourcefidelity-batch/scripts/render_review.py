@@ -310,6 +310,10 @@ def hyperlink_scope_lines(summary):
     """
     links = (summary or {}).get("hyperlinks") or {}
     counts = {key: int(links.get(key) or 0) for key in link_states.STATES}
+    archive = {
+        state: int(links.get(f"{state}_with_archive") or 0)
+        for state in ("dead", "blocked", "unreachable")
+    }
     if not any(counts.values()) and not links.get("hl_total"):
         return []
     hl = links.get("hl_total")
@@ -326,7 +330,11 @@ def hyperlink_scope_lines(summary):
              f"{counts['wrong_work']} wrong work",
              (f"fetch failures (unreachable {counts['unreachable']}; "
               f"blocked {counts['blocked']}; dead {counts['dead']})"),
-             f"{counts['verified']} verified"]
+             ]
+    archived = [f"{state} archived {value}" for state, value in archive.items() if value]
+    if archived:
+        parts[-1] += "; " + ", ".join(archived)
+    parts.append(f"{counts['verified']} verified")
     return ["Hyperlinks: " + "; ".join(parts) + f". HL total: {hl} (HL = distinct works missing a required DOI or URL under APA 7, or supplying a non-permanent or wrong-work one; counted once per work)."]
 
 
@@ -801,7 +809,9 @@ def main():
             and "occurrences" not in findings):
         findings = findings["findings"]
     summary = findings.setdefault("summary", {})
-    observations = summary.get("hyperlinks") or link_states.load_cached(root, args.paper)
+    # Raw audit rows are authoritative over a possibly stale summary block
+    # (R172); fall back to the stored block only when no rows were saved.
+    observations = link_states.load_cached(root, args.paper) or summary.get("hyperlinks")
     if observations:
         derived = finding_counts.render_counts(findings)["HL"]
         # The link audit is the floor: a work shown missing, non-permanent or

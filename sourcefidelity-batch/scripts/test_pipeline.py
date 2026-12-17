@@ -11291,5 +11291,77 @@ class LinkAuditMigrationTests(unittest.TestCase):
         self.assertIn("Crossref chooser", state["detail"])
 
 
+
+class LinkReconciliationTests(unittest.TestCase):
+    """R172: raw rows, archive subsets, summary and review scope reconcile."""
+
+    def test_scope_line_keeps_legacy_shape_without_archives(self):
+        line = rr.hyperlink_scope_lines({"hyperlinks": {
+            "dead": 2, "blocked": 7, "unreachable": 3, "record_only": 1,
+            "verified": 2, "hl_total": 4, "dead_with_archive": 0,
+            "dead_without_archive": 2, "blocked_with_archive": 0,
+            "blocked_without_archive": 7, "unreachable_with_archive": 0,
+            "unreachable_without_archive": 3}})[0]
+        self.assertIn("fetch failures (unreachable 3; blocked 7; dead 2)", line)
+        self.assertNotIn("archived", line)
+
+    def test_scope_line_shows_archived_counts_when_present(self):
+        line = rr.hyperlink_scope_lines({"hyperlinks": {
+            "dead": 2, "blocked": 7, "unreachable": 0, "record_only": 1,
+            "verified": 2, "hl_total": 4, "dead_with_archive": 1,
+            "dead_without_archive": 1, "blocked_with_archive": 2,
+            "blocked_without_archive": 5, "unreachable_with_archive": 0,
+            "unreachable_without_archive": 0}})[0]
+        self.assertIn("dead archived 1", line)
+        self.assertIn("blocked archived 2", line)
+
+    def test_reconcile_folder_updates_summary_and_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = os.path.join(tmp, "_work", "P1")
+            os.makedirs(work)
+            rows = [
+                {"id": "R1", "link_class": "full-text",
+                 "fetch": {"state": "blocked"},
+                 "alternative_locations": [{"fetch": {"state": "ok"}}]},
+                {"id": "R2", "link_class": "doi",
+                 "fetch": {"state": "record-only"}},
+                {"id": "R3", "link_class": "doi", "fetch": {"state": "dead"}},
+            ]
+            with open(os.path.join(work, "hyperlinks.json"), "w", encoding="utf-8") as handle:
+                json.dump({"rows": rows}, handle)
+            folder = os.path.join(tmp, "P1")
+            os.makedirs(folder)
+            with open(os.path.join(folder, "summary.json"), "w", encoding="utf-8") as handle:
+                json.dump({"hyperlinks": {"dead": 9, "record_only": 0},
+                           "references": {"link_states": {"dead": 9}},
+                           "finding_counts": {"HL": 4}}, handle)
+            with open(os.path.join(folder, "review.md"), "w", encoding="utf-8") as handle:
+                handle.write("# Review\n\nHyperlinks: 9 dead. HL total: 4.\n")
+            changed = ls.reconcile_folder(tmp, folder, "P1")
+            with open(os.path.join(folder, "summary.json"), encoding="utf-8") as handle:
+                summary = json.load(handle)
+            with open(os.path.join(folder, "review.md"), encoding="utf-8") as handle:
+                review = handle.read()
+        self.assertTrue(changed)
+        self.assertEqual(summary["hyperlinks"]["dead"], 1)
+        self.assertEqual(summary["hyperlinks"]["record_only"], 1)
+        self.assertEqual(summary["hyperlinks"]["blocked"], 1)
+        self.assertEqual(summary["hyperlinks"]["blocked_with_archive"], 1)
+        self.assertEqual(summary["references"]["link_states"], summary["hyperlinks"])
+        self.assertNotIn("9 dead", review)
+        self.assertIn("dead 1", review)
+
+    def test_validator_rejects_archive_subset_mismatch(self):
+        errors = vb.link_reconciliation_errors({"hyperlinks": {
+            "dead": 2, "dead_with_archive": 1, "dead_without_archive": 0}})
+        self.assertTrue(any("dead_with_archive" in e for e in errors))
+
+    def test_validator_rejects_reference_link_count_mismatch(self):
+        errors = vb.link_reconciliation_errors({
+            "hyperlinks": {"dead": 2, "blocked": 1},
+            "references": {"link_states": {"dead": 3, "blocked": 1}}})
+        self.assertTrue(any("references.link_states.dead" in e for e in errors))
+
+
 if __name__ == "__main__":
     unittest.main()
