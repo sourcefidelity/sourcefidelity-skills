@@ -26,6 +26,7 @@ for path in (HERE, REVIEW, SHARED):
         sys.path.insert(0, path)
 import docx_text  # noqa: E402
 from sourcefidelity_core import artifact_transaction  # noqa: E402
+from sourcefidelity_core import title_scope  # noqa: E402
 
 RENDER = os.path.join(HERE, "render_review.py")
 WORD_FLOOR = 12
@@ -76,14 +77,21 @@ def _body_and_refs(data, heading):
 
 
 def _works(findings):
+    """Analysed and passing work titles (R174); scope filtering happens per mention."""
     titles = []
-    for item in findings.get("works", []) or []:
-        if item.get("mention_type") == "passing":
+    items = list(findings.get("works", []) or []) + list(findings.get("passing_mentions", []) or [])
+    for item in items:
+        if not isinstance(item, dict):
             continue
         for key in ("title", "work", "name"):
             if item.get(key):
                 titles.extend(title_variants(item[key]))
     return [t for t in dict.fromkeys(titles) if len(t) >= 5]
+
+
+def _is_heading(text):
+    text = norm(text)
+    return bool(text) and len(text.split()) <= 8 and not re.search(r"[.!?]$", text)
 
 
 def audit(paper_id, root):
@@ -123,7 +131,12 @@ def audit(paper_id, root):
         pattern = re.compile(re.escape(title), re.I)
         for para in body:
             text = para.get("text", "")
+            if para.get("id") == "P1" or _is_heading(text):
+                continue
             for found in pattern.finditer(text):
+                context = text[max(0, found.start() - 120):found.end() + 120]
+                if not title_scope.flaggable(title, context):
+                    continue
                 italic = _italic_span(para.get("runs", []), found.start(), found.end())
                 if italic is False:
                     add("body-title-roman", para, found.group(0), title, "roman",
@@ -187,8 +200,7 @@ def audit(paper_id, root):
         add("reference-heading-wording", {"id": "HEAD", "text": heading}, heading,
             "References", heading, "non-standard reference heading")
 
-    works = [item for item in (findings.get("works") or [])
-             if item.get("mention_type") != "passing"]
+    works = list(findings.get("works") or []) + list(findings.get("passing_mentions") or [])
     return {"paper_id": paper_id, "available": True, "candidates": candidates,
             "body_checked": bool(works), "findings_works": len(works),
             "counts": {"candidates": len(candidates),

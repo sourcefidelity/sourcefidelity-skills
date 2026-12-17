@@ -123,6 +123,7 @@ from sourcefidelity_core import fabrication as core_fabrication  # noqa: E402
 from sourcefidelity_core import reference_correspondence as core_reference_correspondence  # noqa: E402
 from sourcefidelity_core import uncited_claims as core_uncited_claims  # noqa: E402
 from sourcefidelity_core import chronology as core_chronology  # noqa: E402
+from sourcefidelity_core import title_scope as core_title_scope  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12201,6 +12202,59 @@ class QuotationLocatorTests(unittest.TestCase):
                         "(Doe, 2020)", sources=[{"evidence": "A completely different passage."}])
         findings = core_gate.check_citation_form(occ, [])
         self.assertTrue(any("without a page" in f.get("issue_type", "") for f in findings))
+
+
+
+class TitleScopeTests(unittest.TestCase):
+    """R174/R175: passing titles are audited; franchise labels are exempt."""
+
+    def test_title_scope_classification(self):
+        self.assertEqual(core_title_scope.classify("Iron Man", "the Iron Man franchise"),
+                         "franchise_or_brand")
+        self.assertEqual(core_title_scope.classify("Iron Man", "Iron Man (2008 film)"),
+                         "individual_work")
+        self.assertEqual(core_title_scope.classify("The Lord of the Rings", "the trilogy"),
+                         "series_or_trilogy")
+        self.assertEqual(core_title_scope.classify("Toy Story", "the Toy Story franchise"),
+                         "franchise_or_brand")
+        self.assertEqual(core_title_scope.classify("Toy Story", "Toy Story (1995 film)"),
+                         "individual_work")
+
+    def _audit(self, body_paragraphs, passing, works=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "P1"))
+            os.makedirs(os.path.join(tmp, "_work", "P1"))
+            rows = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in body_paragraphs)
+            doc = ('<w:document xmlns:w="' + dt.W[1:-1] + '"><w:body>' + rows
+                   + '</w:body></w:document>')
+            with zipfile.ZipFile(os.path.join(tmp, "P1", "paper-masked.docx"), "w") as z:
+                z.writestr("word/document.xml", doc)
+            with open(os.path.join(tmp, "_work", "P1", "paper.json"), "w") as f:
+                json.dump({"paper_id": "P1", "reference_heading": "References"}, f)
+            with open(os.path.join(tmp, "_work", "P1", "findings.json"), "w") as f:
+                json.dump({"works": works or [], "passing_mentions": passing}, f)
+            return fa.audit("P1", tmp)
+
+    def test_passing_film_title_is_audited(self):
+        result = self._audit(
+            ["Title page", "The Angry Birds Movie was released in 2016."],
+            [{"work": "The Angry Birds Movie"}])
+        body = [c for c in result["candidates"] if c["kind"] == "body-title-roman"]
+        self.assertEqual(len(body), 1)
+        self.assertIn("Angry Birds", body[0]["text"])
+
+    def test_franchise_label_is_not_flagged(self):
+        result = self._audit(
+            ["Title page", "The Iron Man franchise spans several films."],
+            [{"work": "Iron Man"}])
+        self.assertFalse([c for c in result["candidates"] if c["kind"] == "body-title-roman"])
+
+    def test_individual_film_in_ambiguous_series_is_flagged(self):
+        result = self._audit(
+            ["Title page", "Iron Man (2008 film) was directed by Jon Favreau."],
+            [{"work": "Iron Man"}])
+        body = [c for c in result["candidates"] if c["kind"] == "body-title-roman"]
+        self.assertEqual(len(body), 1)
 
 
 if __name__ == "__main__":
