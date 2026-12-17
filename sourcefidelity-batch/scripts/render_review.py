@@ -32,6 +32,7 @@ from sourcefidelity_core import fabrication  # noqa: E402
 from sourcefidelity_core import reference_correspondence  # noqa: E402
 from sourcefidelity_core import uncited_claims  # noqa: E402
 from sourcefidelity_core import chronology  # noqa: E402
+from sourcefidelity_core import findings_schema  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -79,6 +80,8 @@ def validate(findings, inventory=None, task=None):
     if duplicates:
         fail(f"duplicate IDs: {duplicates}")
     for message in finding_counts.reconcile(findings):
+        fail(message)
+    for message in findings_schema.validate_nested(findings):
         fail(message)
     if any(item.get("claim_coverage") for item in
            (occurrences + uncited) if isinstance(item, dict)):
@@ -363,6 +366,7 @@ def render_summary(*args, **kwargs):
 
 def render_md(paper, findings, occ_counts, registry, metrics=None):
     """The review document: scope block, summary, entries, bibliography, uncited."""
+    findings = findings_schema.normalize_findings(findings)
     annotated, _prior_ledger, prior_counts = prior_claims.annotate_findings(findings)
     lines = [f"# Source-use review — {paper['paper_id']}", ""]
     lines.append(f"**Paper:** {findings.get('title', '')} (`{os.path.basename(paper['path'])}`)  ")
@@ -626,6 +630,7 @@ def canonical_outcome(value):
 
 
 def _render_summary(paper, findings, occ_counts, registry, profile, root, metrics=None):
+    findings = findings_schema.normalize_findings(findings)
     _annotated, _prior_ledger, prior_counts = prior_claims.annotate_findings(findings)
     refs = findings.get("references", [])
     by_key = {}
@@ -894,6 +899,7 @@ def main():
     findings, _nonexistence_changes = fabrication.propagate_nonexistence(findings, registry_early)
     correspondence = reference_correspondence.audit(findings, inventory, task)
     findings = reference_correspondence.apply_to_findings(findings, correspondence)
+    findings = findings_schema.normalize_findings(findings)
     findings = uncited_claims.annotate_findings(findings)
     findings, _chronology_changes = chronology.annotate_findings(findings, registry_early)
     cached_report = link_states.load_cached_report(root, args.paper)

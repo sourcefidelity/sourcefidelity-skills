@@ -126,6 +126,7 @@ from sourcefidelity_core import uncited_claims as core_uncited_claims  # noqa: E
 from sourcefidelity_core import chronology as core_chronology  # noqa: E402
 from sourcefidelity_core import title_scope as core_title_scope  # noqa: E402
 from sourcefidelity_core import multi_source as core_multi_source  # noqa: E402
+from sourcefidelity_core import findings_schema as core_findings_schema  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12489,6 +12490,58 @@ class LinkIdentifierTests(unittest.TestCase):
             "dead": 0, "blocked": 0, "unreachable": 0, "record_only": 0,
             "invalid_identifier": 1, "verified": 0, "hl_total": 0}})[0]
         self.assertIn("1 invalid identifier", line)
+
+
+
+class NestedFindingsSchemaTests(unittest.TestCase):
+    """R170: nested records normalise and never render as silent blanks."""
+
+    def test_legacy_fields_normalise_to_canonical(self):
+        findings = {
+            "uncited": [{"id": "U1", "text": "A claim.", "paragraph_id": "P2"}],
+            "works": [{"id": "W1", "title": "A Film", "note": "Discussed in detail."}],
+            "passing_mentions": [{"id": "W2", "title": "Passing Film", "reason": "Named once."}],
+        }
+        normalized = core_findings_schema.normalize_findings(findings)
+        self.assertEqual(normalized["uncited"][0]["statement"], "A claim.")
+        self.assertEqual(normalized["uncited"][0]["locator"], "P2")
+        self.assertEqual(normalized["works"][0]["work"], "A Film")
+        self.assertEqual(normalized["works"][0]["discussion"], "Discussed in detail.")
+        self.assertEqual(normalized["passing_mentions"][0]["work"], "Passing Film")
+        self.assertEqual(normalized["passing_mentions"][0]["discussion"], "Named once.")
+        self.assertEqual(core_findings_schema.validate_nested(normalized), [])
+
+    def test_missing_required_fields_are_errors(self):
+        errors = core_findings_schema.validate_nested({
+            "uncited": [{"id": "U1"}],
+            "works": [{"id": "W1"}],
+            "passing_mentions": [{"id": "W2"}],
+        })
+        self.assertTrue(any("uncited statement missing" in e for e in errors))
+        self.assertTrue(any("uncited locator missing" in e for e in errors))
+        self.assertTrue(any("works work/title missing" in e for e in errors))
+        self.assertTrue(any("passing_mentions work/title missing" in e for e in errors))
+
+    def test_legacy_records_render_content_not_blank_rows(self):
+        findings = core_findings_schema.normalize_findings({
+            "references": [], "occurrences": [], "summary": {},
+            "uncited": [{"id": "U1", "text": "A claim.", "paragraph_id": "P2"}],
+            "works": [{"id": "W1", "title": "A Film", "note": "Discussed in detail."}],
+            "passing_mentions": [{"id": "W2", "title": "Passing Film", "reason": "Named once."}],
+        })
+        paper = {"paper_id": "P1", "path": "p.docx",
+                 "word_counts": {"total": 10, "text": 8, "references": 2}}
+        text = rr.render_md(paper, findings, rr.counts(findings), {})
+        self.assertIn("A claim.", text)
+        self.assertIn("A Film", text)
+        self.assertIn("Passing Film", text)
+        self.assertNotIn('U1 — . ""', text)
+
+    def test_validate_rejects_missing_uncited_statement(self):
+        findings = {"references": [], "occurrences": [],
+                    "uncited": [{"id": "U1", "locator": "P1"}]}
+        with self.assertRaises(SystemExit):
+            rr.validate(findings)
 
 
 if __name__ == "__main__":
