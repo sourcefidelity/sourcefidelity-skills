@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from .work_identity import normal_title, normal_doi, edition_of
+from . import course_urls
 
 VERSION = "source-binding-v1"
 
@@ -29,8 +30,10 @@ def same_work(left, right, allow_year_gap=True):
         return a["doi"] == b["doi"]
     if not a["title"] or a["title"] != b["title"]:
         return False
-    if a["author"] and b["author"] and a["author"] != b["author"]:
-        return False
+    if a["author"] and b["author"]:
+        at, bt = a["author"].split(), b["author"].split()
+        if at and bt and at[0] != bt[0] and a["author"] != b["author"]:
+            return False
     if a["year"] and b["year"]:
         if a["year"] != b["year"]:
             return not allow_year_gap or abs(int(a["year"]) - int(b["year"])) <= 1 if (
@@ -63,6 +66,15 @@ def audit_task(task, registry):
             continue
         identity = source.get("identity") or {}
         key = source.get("source_key") or ""
+        # A course-platform URL may carry the work identity in its filename.
+        course = course_urls.parse(source.get("url") or identity.get("url") or "",
+                                    context=identity.get("title") or "")
+        if course.get("course_platform"):
+            guess = {"title": course.get("title_hint") or identity.get("title") or "",
+                     "author": course.get("author") or identity.get("author") or "",
+                     "year": course.get("year") or identity.get("year") or ""}
+            if guess["title"] and not identity.get("title"):
+                identity = {**identity, **guess}
         # The source object itself may carry the copy under another registry key.
         candidates = []
         for other_key, record in works.items():
@@ -82,6 +94,8 @@ def audit_task(task, registry):
             missed.append({
                 "r_id": rid, "source_key": key, "candidate_key": other_key,
                 "edition_relation": relation,
+                "course_platform": course.get("course_platform", False),
+                "course_url": course.get("url", ""),
                 "fallback_source_key": other_key,
                 "copy": (record.get("extraction") or record.get("open_text")
                          or record.get("selected_representation") or record.get("supplied_file")),

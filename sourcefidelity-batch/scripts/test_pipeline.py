@@ -131,6 +131,7 @@ from sourcefidelity_core import findings_schema as core_findings_schema  # noqa:
 from sourcefidelity_core import evaluative as core_evaluative  # noqa: E402
 from sourcefidelity_core import cross_language as core_cross_language  # noqa: E402
 from sourcefidelity_core import source_binding as core_source_binding  # noqa: E402
+from sourcefidelity_core import course_urls as core_course_urls  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12881,6 +12882,48 @@ class SourceBindingAuditTests(unittest.TestCase):
             report = json.loads((root / "_work" / "source-binding-audit.json").read_text(encoding="utf-8"))
         self.assertEqual(code, 1)
         self.assertEqual(report["missed"], 1)
+
+
+
+class CourseUrlBindingTests(unittest.TestCase):
+    """R140: course-platform URLs map to supplied work objects with edition caveats."""
+
+    def test_course_filename_parses_identity(self):
+        parsed = core_course_urls.parse(
+            "https://canvas.edu/courses/1/files/Croteau_2022_Mapping_the_Cultural_Industries.pdf")
+        self.assertTrue(parsed["course_platform"])
+        self.assertEqual(parsed["platform"], "canvas")
+        self.assertEqual(parsed["author"], "Croteau")
+        self.assertEqual(parsed["year"], "2022")
+        self.assertEqual(parsed["title_hint"], "Mapping the Cultural Industries")
+
+    def test_course_url_binds_to_supplied_copy(self):
+        task = {"sources": {"R1": {
+            "source_key": "web-1", "extraction": "",
+            "url": "https://canvas.edu/courses/1/files/Croteau_2022_Mapping_the_Cultural_Industries.pdf",
+            "identity": {"title": "", "author": "", "year": "", "url": "https://canvas.edu/courses/1/files/Croteau_2022_Mapping_the_Cultural_Industries.pdf"}}}}
+        registry = {"works": {"book-croteau": {
+            "identity": {"title": "Mapping the Cultural Industries",
+                         "author": "Croteau, D.", "year": "2022"},
+            "extraction": "/tmp/croteau.txt"}}}
+        missed = core_source_binding.audit_task(task, registry)
+        self.assertEqual(len(missed), 1)
+        self.assertEqual(missed[0]["candidate_key"], "book-croteau")
+        self.assertTrue(missed[0]["course_platform"])
+        self.assertEqual(missed[0]["edition_relation"], "same_edition")
+
+    def test_course_url_edition_mismatch_keeps_caveat(self):
+        task = {"sources": {"R1": {
+            "source_key": "web-1", "extraction": "",
+            "url": "https://canvas.edu/courses/1/files/Croteau_2022_Mapping_the_Cultural_Industries.pdf",
+            "identity": {"title": "", "author": "", "year": "",
+                         "url": "https://canvas.edu/courses/1/files/Croteau_2022_Mapping_the_Cultural_Industries.pdf"}}}}
+        registry = {"works": {"book-croteau": {
+            "identity": {"title": "Mapping the Cultural Industries",
+                         "author": "Croteau, D.", "year": "2021"},
+            "extraction": "/tmp/croteau.txt"}}}
+        missed = core_source_binding.audit_task(task, registry)
+        self.assertEqual(missed[0]["edition_relation"], "different_edition")
 
 
 if __name__ == "__main__":
