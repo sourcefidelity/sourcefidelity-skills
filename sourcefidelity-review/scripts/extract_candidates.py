@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.join(REVIEW_SKILL, "scripts"))
 sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-shared"))
 import hyperlink_audit as ha  # noqa: E402
 from sourcefidelity_core.citation_scope import build_scopes as build_citation_scopes  # noqa: E402
+from sourcefidelity_core.sentence_split import source_sentence_spans  # noqa: E402
 
 REF_HEAD_RE = re.compile(
     r"^\s*(references?|references?\s+lists?|reference\s+lists?|list\s+of\s+references|"
@@ -311,8 +312,6 @@ def clause_uncited(paragraphs, citations, limit=None):
     candidates = []
     for paragraph in paragraphs[:limit if limit is not None else len(paragraphs)]:
         paragraph_citations = by_paragraph.get(paragraph["id"], [])
-        if not paragraph_citations:
-            continue                      # wholly uncited paragraphs keep one U
         scope_result = build_citation_scopes(paragraph["text"], paragraph_citations, paragraph["id"])
         scopes = scope_result["scopes"]
         if not scopes:
@@ -328,7 +327,15 @@ def clause_uncited(paragraphs, citations, limit=None):
                 continue
             signals = _clause_signals(text)
             words = len(text.split())
-            substantive = (words >= 8 and bool(signals)) or words >= 12
+            if paragraph_citations:
+                substantive = (words >= 8 and bool(signals)) or words >= 12
+            else:
+                # Wholly uncited paragraphs split at clause granularity, but a
+                # bare short title-like sentence (no factual/claim signal) is
+                # not forced into a U claim.
+                substantive = ((words >= 8 and any(name in signals for name in
+                                                   ("fact", "claim", "quote")))
+                               or (words >= 10 and bool(signals)) or words >= 12)
             if not substantive:
                 continue
             if scope["coverage"] == "continuation":
@@ -522,34 +529,7 @@ def build(path, paper_id):
 
     cited_paras = {c["paragraph_id"] for c in citations}
     uncited = []
-    for p in paragraphs[: heading_index if heading_index is not None else len(paragraphs)]:
-        if p["id"] in cited_paras:
-            continue
-        has_fact = bool(FACT_RE.search(p["text"]))
-        has_quote = any(q["paragraph_id"] == p["id"] for q in quotes)
-        has_name = bool(re.search(r"\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+", p["text"]))
-        has_claim = bool(re.search(r"\b(?:argues?|shows?|reveals?|demonstrates?"
-                               r"|suggests?|states?|claims?|explains?)\b",
-                               p["text"], re.I))
-        short_assertion = has_name and bool(re.search(
-            r"\b(?:is|are|was|were)\b", p["text"], re.I))
-        if ((p["words"] >= 10 and short_assertion)
-                or (p["words"] >= 12 and (has_fact or has_quote or has_name or has_claim))):
-            has_analysis = bool(ANALYSIS_RE.search(p["text"]))
-            signals = [name for name, ok in
-                       (("fact", has_fact), ("quote", has_quote),
-                        ("name", has_name), ("claim", has_claim),
-                        ("analysis", has_analysis)) if ok]
-            factual = any(name in signals for name in ("fact", "quote", "name", "claim"))
-            uncited.append({
-                "id": f"U{len(uncited) + 1}",
-                "paragraph_id": p["id"],
-                "text": p["text"],
-                "signals": signals,
-                "mixed": bool(has_analysis and factual),
-                "outcome": "possible_analysis" if has_analysis and not factual else "uncited",
-            })
-
+    uncited_coverage = []
     final_order = {p["id"]: index for index, p in enumerate(paragraphs)}
     citations.sort(key=lambda c: (final_order.get(c["paragraph_id"], 0),
                                   int(c.get("start") or 0)))
@@ -561,7 +541,19 @@ def build(path, paper_id):
             heading_index if heading_index is not None else len(paragraphs)):
         candidate["id"] = f"U{len(uncited) + 1}"
         uncited.append(candidate)
-
+    by_para = {}
+    for item in uncited:
+        by_para.setdefault(item.get("paragraph_id"), []).append(item)
+    for paragraph in paragraphs[: heading_index if heading_index is not None else len(paragraphs)]:
+        rows = by_para.get(paragraph["id"], [])
+        uncited_coverage.append({
+            "paragraph_id": paragraph["id"],
+            "sentences": len(source_sentence_spans(paragraph.get("text", ""))),
+            "u_candidates": len(rows),
+            "analysis": sum(1 for row in rows if row.get("outcome") == "possible_analysis"),
+            "cited_paragraph": paragraph["id"] in cited_paras,
+            "skipped_by_budget": 0,
+        })
 
     ambiguity = ambiguity_for(paragraphs, references, citations)
     counts = {}
@@ -583,6 +575,15 @@ def build(path, paper_id):
         "year_mentions": year_mentions,
         "quotes": quotes,
         "uncited_candidates": uncited,
+        "uncited_coverage": {
+            "paragraphs": uncited_coverage,
+            "totals": {
+                "paragraphs": len(uncited_coverage),
+                "sentences": sum(row["sentences"] for row in uncited_coverage),
+                "u_candidates": sum(row["u_candidates"] for row in uncited_coverage),
+                "skipped_by_budget": 0,
+            },
+        },
         "ambiguity": ambiguity,
         "generated_at": __import__("datetime").datetime.now(
             __import__("datetime").timezone.utc).isoformat(timespec="seconds"),

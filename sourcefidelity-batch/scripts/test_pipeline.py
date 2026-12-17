@@ -12560,6 +12560,28 @@ class UncitedCapTests(unittest.TestCase):
         self.assertGreaterEqual(len(rows), 3)
         self.assertEqual(len([row for row in rows if row["outcome"] == "uncited"]), 3)
 
+    def test_wholly_uncited_paragraph_splits_into_clauses(self):
+        text = ("The film earned $100 million worldwide in 2020. "
+                "The sequel grossed $200 million worldwide in 2021. "
+                "The studio opened the film in 14 markets in 2022.")
+        rows = ec.clause_uncited([{"id": "P1", "text": text}], [])
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(row["outcome"] == "uncited" for row in rows))
+
+    def test_uncited_coverage_ledger_totals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "paper.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("The film earned $100 million in 2020. "
+                             "The sequel grossed $200 million worldwide in 2021.\n"
+                             "References\nSmith, J. (2020). A work. Journal.\n")
+            data = ec.build(path, "P1")
+        coverage = data["uncited_coverage"]
+        self.assertEqual(coverage["totals"]["u_candidates"],
+                         len(data["uncited_candidates"]))
+        self.assertEqual(coverage["totals"]["skipped_by_budget"], 0)
+        self.assertTrue(coverage["paragraphs"])
+
     def test_short_quote_is_inventoried_with_flag(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "paper.txt")
