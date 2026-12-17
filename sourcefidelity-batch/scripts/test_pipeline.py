@@ -118,6 +118,7 @@ from sourcefidelity_core import acquisition as core_acquisition  # noqa: E402
 from sourcefidelity_core import reference_verification as core_reference_verification  # noqa: E402
 from sourcefidelity_core import summary_builder as core_summary_builder  # noqa: E402
 from sourcefidelity_core import prior_claims as core_prior_claims  # noqa: E402
+from sourcefidelity_core import continuation as core_continuation  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -11442,6 +11443,82 @@ class PriorClaimLedgerTests(unittest.TestCase):
             self._claim("U1", "uncited", order=2)])
         self.assertEqual(core_prior_claims.disposition_map(ledger),
                          {"C1": "cited_occurrence", "U1": "covered_by_prior_citation"})
+
+
+
+class ContinuationVerificationTests(unittest.TestCase):
+    """R149/R171: full-source, bidirectional continuation checks."""
+
+    def _scopes(self, text):
+        return core_citation_scope.build_scopes(text, [{"id": "C1", "marker": "(TMS, 2025)"}])
+
+    def test_lexically_dissimilar_following_citation_is_still_checked(self):
+        text = ("The manga began in 1994, the anime in 1996, and the films in 1997. "
+                "The press release describes a continuing investigation (TMS, 2025).")
+        scopes = self._scopes(text)
+        uncited = [{"id": "U1", "paragraph_id": "P1",
+                    "text": "The manga began in 1994, the anime in 1996, and the films in 1997.",
+                    "scope_id": scopes["scopes"][0]["scope_id"]}]
+        checks = core_continuation.build_checks(scopes, uncited)
+        self.assertEqual(checks[0]["direction"], "u_to_following_citation")
+        result = core_continuation.verify_checks(checks, {
+            "C1": "About Detective Conan: the manga began in 1994, the anime in 1996, "
+                  "and the films in 1997."})
+        self.assertEqual(result[0]["state"], "covered")
+        self.assertTrue(any("1994" in evidence for evidence in result[0]["evidence"]))
+
+    def test_preceding_citation_reaches_forward_over_following_u(self):
+        text = ("The production was handled by TMS (Toho, 2025). "
+                "The committee included six members.")
+        scopes = core_citation_scope.build_scopes(text, [{"id": "C1", "marker": "(Toho, 2025)"}])
+        uncited = [{"id": "U2", "paragraph_id": "P1",
+                    "text": "The committee included six members.",
+                    "scope_id": scopes["scopes"][1]["scope_id"]}]
+        checks = core_continuation.build_checks(scopes, uncited)
+        self.assertEqual(checks[0]["direction"], "preceding_citation_to_u")
+        result = core_continuation.verify_checks(checks, {
+            "C1": "Production notes: the six-member committee included six members."})
+        self.assertEqual(result[0]["state"], "covered")
+
+    def test_checked_source_without_claim_is_new_content(self):
+        text = ("The manga began in 1994, the anime in 1996, and the films in 1997. "
+                "The press release describes a continuing investigation (TMS, 2025).")
+        scopes = self._scopes(text)
+        uncited = [{"id": "U1", "paragraph_id": "P1",
+                    "text": "The manga began in 1994, the anime in 1996, and the films in 1997.",
+                    "scope_id": scopes["scopes"][0]["scope_id"]}]
+        checks = core_continuation.build_checks(scopes, uncited)
+        result = core_continuation.verify_checks(checks, {"C1": "A synopsis with no chronology."})
+        self.assertEqual(result[0]["state"], "new_content")
+
+    def test_missing_source_text_is_unresolved_not_new_content(self):
+        text = ("The manga began in 1994, the anime in 1996, and the films in 1997. "
+                "The press release describes a continuing investigation (TMS, 2025).")
+        scopes = self._scopes(text)
+        uncited = [{"id": "U1", "paragraph_id": "P1",
+                    "text": "The manga began in 1994, the anime in 1996, and the films in 1997.",
+                    "scope_id": scopes["scopes"][0]["scope_id"]}]
+        checks = core_continuation.build_checks(scopes, uncited)
+        result = core_continuation.verify_checks(checks, {})
+        self.assertEqual(result[0]["state"], "unresolved")
+
+    def test_apply_results_keeps_u_and_records_evidence(self):
+        result = {"u_id": "U1", "state": "covered", "evidence": ["1994 manga"],
+                  "direction": "u_to_following_citation", "citation_ids": ["C1"]}
+        updated = core_continuation.apply_results(
+            [{"id": "U1", "text": "claim"}], [result])
+        self.assertEqual(len(updated), 1)
+        self.assertEqual(updated[0]["continuation_result"], "covered")
+        self.assertEqual(updated[0]["continuation_evidence"], ["1994 manga"])
+
+    def test_apply_results_marks_unresolved_and_new_content(self):
+        for state, expected in (("unresolved", "unresolved"),
+                                ("new_content", "new_content")):
+            result = {"u_id": "U1", "state": state, "evidence": [],
+                      "direction": "preceding_citation_to_u", "citation_ids": ["C1"]}
+            updated = core_continuation.apply_results(
+                [{"id": "U1", "text": "claim"}], [result])
+            self.assertEqual(updated[0]["continuation_result"], expected)
 
 
 if __name__ == "__main__":
