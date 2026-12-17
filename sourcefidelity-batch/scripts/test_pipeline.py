@@ -45,6 +45,7 @@ import document_profile as ats  # noqa: E402
 import text_overlap as overlap  # noqa: E402
 import confirm_nonexistence as cn  # noqa: E402
 import batch_paths as bp  # noqa: E402
+import bootstrap_inventory as bi  # noqa: E402
 import batch_status as bs  # noqa: E402
 import checkpoint as cp  # noqa: E402
 import batch_report as br  # noqa: E402
@@ -124,6 +125,7 @@ from sourcefidelity_core import reference_correspondence as core_reference_corre
 from sourcefidelity_core import uncited_claims as core_uncited_claims  # noqa: E402
 from sourcefidelity_core import chronology as core_chronology  # noqa: E402
 from sourcefidelity_core import title_scope as core_title_scope  # noqa: E402
+from sourcefidelity_core import multi_source as core_multi_source  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12345,6 +12347,70 @@ class FormattingDedupTests(unittest.TestCase):
                 encoding="utf-8")
             warns = vb.check_formatting(str(root), "P1")
         self.assertTrue(any("duplicate normalized" in warning for warning in warns))
+
+
+
+class MultiSourceCitationTests(unittest.TestCase):
+    """R144/R145: shared multi-source citations merge; independent clauses stay split."""
+
+    def test_shared_narrative_citations_become_one_occurrence(self):
+        sentence = "As defined by A (2020) and B (2021), the concept holds."
+        citations = [
+            {"id": "X1", "paragraph_id": "P1", "marker": "A (2020)",
+             "sentence": sentence, "likely_r_ids": ["R1"]},
+            {"id": "X2", "paragraph_id": "P1", "marker": "B (2021)",
+             "sentence": sentence, "likely_r_ids": ["R2"]},
+        ]
+        rows = core_multi_source.group_citations(
+            citations, [{"id": "P1", "text": sentence}])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["cited_r_ids"], ["R1", "R2"])
+        self.assertEqual(rows[0]["candidate_ids"], ["X1", "X2"])
+
+    def test_independent_clausal_attributions_stay_split(self):
+        sentence = "A (2020) argues X; B (2021) argues Y."
+        citations = [
+            {"id": "X1", "paragraph_id": "P1", "marker": "A (2020)",
+             "sentence": sentence, "likely_r_ids": ["R1"]},
+            {"id": "X2", "paragraph_id": "P1", "marker": "B (2021)",
+             "sentence": sentence, "likely_r_ids": ["R2"]},
+        ]
+        rows = core_multi_source.group_citations(
+            citations, [{"id": "P1", "text": sentence}])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([row["cited_r_ids"] for row in rows], [["R1"], ["R2"]])
+
+    def test_validator_requires_merge_or_split_rationale(self):
+        rows = [
+            {"id": "C1", "statement": "The same sentence is repeated here.",
+             "cited_r_ids": ["R1"]},
+            {"id": "C2", "statement": "The same sentence is repeated here.",
+             "cited_r_ids": ["R2"]},
+        ]
+        self.assertTrue(core_multi_source.validate_occurrences(rows))
+        self.assertEqual(core_multi_source.validate_occurrences([
+            {**rows[0], "split_rationale": "independent clauses"}, rows[1]]), [])
+
+    def test_bootstrap_inventory_merges_shared_citations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            sentence = "As defined by A (2020) and B (2021), the concept holds."
+            (work / "candidates.json").write_text(json.dumps({
+                "paragraphs": [{"id": "P1", "text": sentence}],
+                "citations": [
+                    {"id": "X1", "paragraph_id": "P1", "marker": "A (2020)",
+                     "sentence": sentence, "likely_r_ids": ["R1"]},
+                    {"id": "X2", "paragraph_id": "P1", "marker": "B (2021)",
+                     "sentence": sentence, "likely_r_ids": ["R2"]}],
+                "references": [{"id": "R1", "verbatim": "A (2020). Work."},
+                               {"id": "R2", "verbatim": "B (2021). Work."}],
+                "works": [], "uncited_candidates": []}), encoding="utf-8")
+            result = bi.run(str(root), "P1")
+            inventory = json.loads(Path(result["inventory"]).read_text(encoding="utf-8"))
+        self.assertEqual(len(inventory["occurrences"]), 1)
+        self.assertEqual(inventory["occurrences"][0]["cited_r_ids"], ["R1", "R2"])
 
 
 if __name__ == "__main__":

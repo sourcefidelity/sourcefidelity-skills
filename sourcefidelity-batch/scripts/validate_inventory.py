@@ -25,8 +25,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_SHARED = os.path.join(os.path.dirname(os.path.dirname(_HERE)), "sourcefidelity-shared")
+if _SHARED not in sys.path:
+    sys.path.insert(0, _SHARED)
+from sourcefidelity_core import multi_source  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -142,6 +149,9 @@ def validate(cand, inv, strict=False):
                              "'merged into C<n>' or 'new content'")
             elif disposition == "new content" and expected in invalid_expected:
                 fail(errors, f"{uid}: new continuation content needs expected_source")
+
+    for message in multi_source.validate_occurrences(occurrences):
+        fail(errors, message)
 
     for work in works:
         wid = work.get("id", "?")

@@ -17,7 +17,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)),
+                                "sourcefidelity-shared"))
 import batch_paths  # noqa: E402
+from sourcefidelity_core import multi_source  # noqa: E402
 
 
 def load(path, default=None):
@@ -37,21 +40,13 @@ def run(root, paper, out=""):
     for ref in candidates.get("references", []):
         references.append({key: ref[key] for key in
                            ("id", "paragraph_id", "verbatim", "spans") if key in ref})
-    occurrences = []
-    for citation in candidates.get("citations", []):
-        occurrences.append({
-            "id": "C" + citation["id"].lstrip("X"),
-            "candidate_id": citation["id"],
-            "paragraph_id": citation["paragraph_id"],
-            "marker": citation.get("marker", ""),
-            "statement": citation.get("sentence", ""),
-            "cited_r_ids": citation.get("likely_r_ids") or [],
-        })
+    paragraphs = candidates.get("paragraphs", [])
+    occurrences = multi_source.group_citations(
+        candidates.get("citations", []), paragraphs)
     uncited = []
     for index, item in enumerate(candidates.get("uncited_candidates", []), 1):
         uncited.append({"id": f"U{index}", "paragraph_id": item.get("paragraph_id", ""),
                         "statement": item.get("text", ""), "type": "uncited claim"})
-    paragraphs = candidates.get("paragraphs", [])
     inventory = {
         "paper_id": paper,
         "dispositions": {citation["id"]: "confirmed"
