@@ -44,6 +44,7 @@ def block_from_report(report):
     for row in report.get("rows", []):
         state = row.get("link_class") or ""
         fetch = (row.get("fetch") or {}).get("state") or ""
+        primary = None
         if state == "not-linkable":
             counts["non_linkable"] += 1
         elif state == "absent":
@@ -69,15 +70,25 @@ def block_from_report(report):
                 counts["full_text"] += 1
             else:
                 counts["unchecked"] += 1
+        primary = (fetch if fetch in ("dead", "blocked", "unreachable") else
+                   ("dead" if state == "dead" else "blocked" if state == "blocked"
+                    else "unreachable" if state == "unreachable" else ""))
+        if primary:
+            archived = any((link.get("fetch") or {}).get("state") == "ok"
+                           for link in row.get("alternative_locations", []) or [])
+            counts[f"{primary}_with_archive"] = counts.get(f"{primary}_with_archive", 0) + int(archived)
+            counts[f"{primary}_without_archive"] = counts.get(f"{primary}_without_archive", 0) + int(not archived)
     return counts
 
 
-def audit_paper(paper_docx, fetch=True, timeout=15, delay=0.5, save_dir=None):
-    """(report, block) for one paper; fetches links unless `fetch` is false."""
+def audit_paper(paper_docx, fetch=True, timeout=15, delay=0.5, save_dir=None,
+                wayback=True):
+    """(report, block) for one paper; Wayback is checked for dead/blocked links."""
     previous = ha.SAVE_DIR
     try:
         ha.SAVE_DIR = save_dir
-        report = ha.audit(paper_docx, fetch=fetch, timeout=timeout, delay=delay)
+        report = ha.audit(paper_docx, fetch=fetch, timeout=timeout, delay=delay,
+                          wayback=wayback)
     finally:
         ha.SAVE_DIR = previous
     report["paper_path"] = os.path.abspath(paper_docx)
@@ -96,7 +107,8 @@ def reaudit_from_cache(root, paper_id):
     if not paper_docx or not os.path.exists(paper_docx):
         return None
     report, block = audit_paper(paper_docx, fetch=True,
-                                save_dir=os.path.join(root, "_work", paper_id, "_links"))
+                                save_dir=os.path.join(root, "_work", paper_id, "_links"),
+                                wayback=True)
     write(os.path.join(root, "_work", paper_id), report, block)
     return block
 

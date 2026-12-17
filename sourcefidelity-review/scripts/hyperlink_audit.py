@@ -547,7 +547,7 @@ def audit(path, fetch=True, timeout=8, delay=0.0, wayback=False, jobs=6):
             http_cache.host_note(row["url"], result.get("state"))
         if result.get("state") == "login-page" and is_course_platform(row["url"]):
             row["link_class"] = "non-permanent"
-        if wayback and result.get("state") == "dead":
+        if wayback and result.get("state") in ("dead", "blocked"):
             archived_url = wayback_url(row["url"], timeout=min(timeout, 6))
             if archived_url:
                 archived = fetch_state(archived_url, timeout=timeout)

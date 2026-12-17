@@ -11248,6 +11248,30 @@ class LinkAuditMigrationTests(unittest.TestCase):
         self.assertEqual(block["record_only"], 1)
         self.assertEqual(block["dead"], 1)
 
+    def test_wayback_is_checked_for_blocked_links(self):
+        entry = {"text": "Smith, J. (2020). A report. https://example.test/report",
+                 "links": ["https://example.test/report"]}
+        with mock.patch.object(ha, "paragraph_records", return_value=[]),                 mock.patch.object(ha, "reference_entries", return_value=[entry]),                 mock.patch.object(ha, "fetch_state", side_effect=[
+                    {"state": "blocked"}, {"state": "ok"}]),                 mock.patch.object(ha, "wayback_url", return_value="https://example.test/archive"),                 mock.patch.object(ha, "http_cache", None):
+            result = ha.audit("paper.docx", wayback=True, jobs=1)
+        row, = result["rows"]
+        self.assertEqual(row["fetch"]["state"], "blocked")
+        self.assertEqual(row["alternative_locations"][0]["fetch"]["state"], "ok")
+
+    def test_block_from_report_records_archive_subsets(self):
+        block = ls.block_from_report({"rows": [
+            {"link_class": "full-text", "fetch": {"state": "blocked"},
+             "alternative_locations": [{"fetch": {"state": "ok"}}]},
+            {"link_class": "full-text", "fetch": {"state": "dead"}},
+        ]})
+        self.assertEqual(block["blocked_with_archive"], 1)
+        self.assertEqual(block["dead_without_archive"], 1)
+
+    def test_audit_paper_checks_wayback_by_default(self):
+        with mock.patch.object(ls.ha, "audit", return_value={"rows": []}) as audit:
+            ls.audit_paper("paper.docx", fetch=False)
+        self.assertTrue(audit.call_args.kwargs.get("wayback"))
+
     def test_fetch_state_marks_crossref_chooser_record_only(self):
         fake = {"status": 200,
                 "final_url": "https://chooser.crossref.org/?doi=10.1234/x",
