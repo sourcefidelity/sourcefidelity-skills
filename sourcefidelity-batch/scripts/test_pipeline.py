@@ -12161,5 +12161,47 @@ class ChronologyFeasibilityTests(unittest.TestCase):
         self.assertEqual(len(summary["misrepresented_sources"]), 1)
 
 
+
+class QuotationLocatorTests(unittest.TestCase):
+    """R173: missing quotation locators are text-level defects."""
+
+    def _occ(self, statement, marker, sources=None, refs=None):
+        return {"id": "C1", "marker": marker, "statement": statement,
+                "cited_r_ids": ["R1"] if refs else [], "sources": sources or []}
+
+    def test_unreadable_source_still_gets_locator_finding(self):
+        occ = self._occ('The report says "the door is open to all" (Doe, 2020).',
+                        "(Doe, 2020)")
+        findings = core_gate.check_citation_form(occ, [])
+        self.assertTrue(any(f["issue_type"] == "direct quotation without a page or paragraph locator"
+                            for f in findings))
+        self.assertEqual(next(f for f in findings
+                              if f["issue_type"].startswith("direct quotation"))["category"], "A")
+
+    def test_quote_with_locator_does_not_get_locator_finding(self):
+        occ = self._occ('The report says "the door is open to all" (Doe, 2020, p. 4).',
+                        "(Doe, 2020, p. 4)")
+        findings = core_gate.check_citation_form(occ, [])
+        self.assertFalse(any("without a page" in f.get("issue_type", "") for f in findings))
+
+    def test_one_word_quoted_term_is_not_a_direct_quotation(self):
+        occ = self._occ('The report uses the word "open" (Doe, 2020).', "(Doe, 2020)")
+        findings = core_gate.check_citation_form(occ, [])
+        self.assertFalse(any("without a page" in f.get("issue_type", "") for f in findings))
+
+    def test_quoted_reference_title_is_not_a_quotation(self):
+        refs = [{"id": "R1", "verbatim": 'Doe, J. (2020). "Open Doors". Press.'}]
+        occ = self._occ('The report "Open Doors" is discussed (Doe, 2020).',
+                        "(Doe, 2020)", refs=refs)
+        findings = core_gate.check_citation_form(occ, refs)
+        self.assertFalse(any("without a page" in f.get("issue_type", "") for f in findings))
+
+    def test_readable_source_missing_quote_still_flags_locator(self):
+        occ = self._occ('The report says "the door is open to all" (Doe, 2020).',
+                        "(Doe, 2020)", sources=[{"evidence": "A completely different passage."}])
+        findings = core_gate.check_citation_form(occ, [])
+        self.assertTrue(any("without a page" in f.get("issue_type", "") for f in findings))
+
+
 if __name__ == "__main__":
     unittest.main()

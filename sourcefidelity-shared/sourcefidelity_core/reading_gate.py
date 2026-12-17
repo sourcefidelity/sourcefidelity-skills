@@ -193,6 +193,9 @@ def quoted_words(text, marker_spans=(), titles=()):
     """Quoted spans that quote someone, excluding titles and citation markers."""
     text = str(text or "")
     known = {_quote_normal(title) for title in titles if len(_quote_normal(title).split()) >= 2}
+    for title in titles:
+        for a, b in quoted_spans(str(title or "")):
+            known.add(_quote_normal(str(title)[a + 1:b - 1]))
     return [(a, b) for a, b in quoted_spans(text)
             if _quote_normal(text[a + 1:b - 1]) not in known
             and not any(start <= a and b <= end for start, end in marker_spans)]
@@ -569,8 +572,8 @@ def check_citation_form(occurrence, references, sources=None):
     quote_spans = quoted_words(statement, marker_spans=marker_spans,
                                titles=[ref.get("verbatim", "") for ref in refs])
     quotes = [statement[a + 1:b - 1] for a, b in quote_spans]
-    if (quotes and not re.search(r"(?i)(?:pp?\.|¶|para(?:graph)?)\s*\d", marker)
-            and any(_quote_verifiable(quote, sources) for quote in quotes)):
+    direct_quotes = [quote for quote in quotes if len(content_words(quote)) >= 2]
+    if (direct_quotes and not re.search(r"(?i)(?:pp?\.|¶|para(?:graph)?)\s*\d", marker)):
         findings.append({
             "check": "citation_form", "state": "finding", "category": CATEGORY_A,
             "issue_type": "direct quotation without a page or paragraph locator",
