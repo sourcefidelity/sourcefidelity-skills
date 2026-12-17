@@ -348,7 +348,12 @@ def emit(root, paper, occurrence, claim_id="", claims_path="", out="", whole_sou
     packet_path = out or os.path.join(paths_for(root, paper)["packets"],
                                       f"{claim_id}.packet.json")
     write_json(packet_path, bounded_request.envelope(packet))
-    no_relevant = bool(selection.get("no_relevant_full_text")) or not packet["passages"]
+    selected_any = bool(selection.get("passages"))
+    no_relevant = bool(selection.get("no_relevant_full_text")) or (
+        not packet["passages"] and not selected_any)
+    if selected_any and not packet["passages"]:
+        packet["recovery"]["packet_trim_failed"] = True
+        packet["recovery"]["limitation"] = "packet_trim_failed"
     if no_relevant:
         response = recovery.no_relevant_response(packet, selection)
         record_path, sidecar_path = _record_paths(root, paper, claim_id)

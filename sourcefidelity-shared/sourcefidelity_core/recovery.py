@@ -559,10 +559,24 @@ def build_packet(occurrence, claim_id, claim, claim_span, kind, source, index,
             "score": passage["score"],
             "matched_terms": passage["matched_terms"],
         })
-    while packet["passages"] and len(core.request_bytes(packet)) > core.MAX_REQUEST_BYTES:
+    # R189: trim lower-ranked passages but never erase the selected set.
+    while len(packet["passages"]) > 1 and len(core.request_bytes(packet)) > core.MAX_REQUEST_BYTES:
         packet["passages"].pop()
         packet["recovery"]["selected"].pop()
         packet["recovery"]["packet_trimmed"] = True
+    if packet["passages"] and len(core.request_bytes(packet)) > core.MAX_REQUEST_BYTES:
+        item = packet["passages"][0]
+        packet["recovery"]["packet_trimmed"] = True
+        packet["recovery"]["passage_text_trimmed"] = True
+        while len(item["text"]) > 80 and len(core.request_bytes(packet)) > core.MAX_REQUEST_BYTES:
+            over = len(core.request_bytes(packet)) - core.MAX_REQUEST_BYTES
+            keep = max(80, len(item["text"]) - over - 40)
+            item["text"] = item["text"][:keep].rstrip()
+            item["end"] = item["start"] + len(item["text"])
+        if len(core.request_bytes(packet)) > core.MAX_REQUEST_BYTES:
+            packet["recovery"]["packet_trim_failed"] = True
+            packet["recovery"]["limitation"] = (
+                packet["recovery"].get("limitation") or "packet_over_budget")
     return packet
 
 

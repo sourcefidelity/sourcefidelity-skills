@@ -6735,6 +6735,27 @@ class FullTextRecoveryTests(unittest.TestCase):
         self.assertTrue(packet["recovery"]["selected"])
         self.assertNotIn("government has increased", json.dumps(packet["recovery"]))
 
+    def test_long_selected_passage_is_trimmed_not_emptied(self):
+        long_text = ("The government restricted game content through certification "
+                     "requirements and publisher submissions. " * 80).strip()
+        occurrence = {"id": "C1", "paragraph_id": "P1", "marker": "(Smith, 2020)",
+                      "statement": "The government restricted game content.",
+                      "cited_r_ids": ["R1"]}
+        selected = {"passages": [{
+            "text": long_text, "start": 0, "end": len(long_text),
+            "printed_page": "1", "pdf_page": 1, "score": 1.0,
+            "matched_terms": ["government", "restricted", "game", "content"]}],
+            "searched": 1}
+        packet = core_recovery.build_packet(
+            occurrence, "C1.recovery", occurrence["statement"],
+            [0, len(occurrence["statement"])], "claim",
+            {"source_key": "smith", "r_id": "R1"}, {}, selected, [])
+        self.assertTrue(packet["passages"])
+        self.assertTrue(packet["recovery"]["selected"])
+        self.assertTrue(packet["recovery"].get("packet_trimmed"))
+        self.assertLessEqual(len(core_claim.request_bytes(packet)), 4000)
+        self.assertGreater(len(packet["passages"][0]["text"]), 80)
+
     def test_no_relevant_text_is_recorded_as_an_explicit_reason(self):
         unrelated = ("=== PDF p4 | printed p4 | native\n"
                      "Unrelated material about film subsidies and export credits.\n")
