@@ -28,6 +28,7 @@ from sourcefidelity_core import reading_gate as reading_gate_core  # noqa: E402
 from sourcefidelity_core import judgment_guard  # noqa: E402
 from sourcefidelity_core import summary_builder  # noqa: E402
 from sourcefidelity_core import prior_claims  # noqa: E402
+from sourcefidelity_core import fabrication  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -871,6 +872,8 @@ def main():
         missing = sorted(finding_ids - gate_ids)
         if missing:
             fail("reading gate missing occurrence(s): " + ", ".join(missing))
+    registry_early = load(os.path.join(root, "source_registry.json"), {}).get("works", {})
+    findings, _nonexistence_changes = fabrication.propagate_nonexistence(findings, registry_early)
     validate(findings, inventory, task)
     if args.inventory:
         reconcile(findings, inventory)
@@ -879,7 +882,7 @@ def main():
         for occ in findings.get("occurrences", []):
             if occ["id"] in cited:
                 occ.setdefault("cited_r_ids", cited[occ["id"]])
-    registry = load(os.path.join(root, "source_registry.json"), {}).get("works", {})
+    registry = registry_early
     profile = paper_profile_for(root, paper)
     occ_counts = counts(findings)
     metrics = (load(args.metrics) if args.metrics

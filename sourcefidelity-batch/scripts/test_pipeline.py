@@ -119,6 +119,7 @@ from sourcefidelity_core import reference_verification as core_reference_verific
 from sourcefidelity_core import summary_builder as core_summary_builder  # noqa: E402
 from sourcefidelity_core import prior_claims as core_prior_claims  # noqa: E402
 from sourcefidelity_core import continuation as core_continuation  # noqa: E402
+from sourcefidelity_core import fabrication as core_fabrication  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -11810,6 +11811,76 @@ class PriorClaimFindingsIntegrationTests(unittest.TestCase):
                                     {}, {}, "/tmp")
         self.assertEqual(summary["uncited_passages"], 1)
         self.assertEqual(summary["uncited_entries"], 2)
+
+
+
+class NonexistencePropagationTests(unittest.TestCase):
+    """R187/R188/R194: registry nonexistence flows into findings and report."""
+
+    def _findings(self):
+        return {
+            "paper_id": "P1", "title": "Test paper",
+            "references": [{"id": "R1", "source_key": "k",
+                            "verbatim": "Doe, J. (2020). A work. Journal."}],
+            "occurrences": [{"id": "C1", "paragraph_id": "P1", "locator": "P1",
+                             "marker": "(Doe, 2020)", "statement": "The work says X.",
+                             "judgment": "Supports", "cited_r_ids": ["R1"],
+                             "sources": []}],
+            "works": [], "uncited": [], "nonexistent": [], "summary": {},
+        }
+
+    def _registry(self, state="confirmed_absent"):
+        return {"works": {"k": {
+            "identity": {"verbatim": "Doe, J. (2020). A work. Journal.",
+                         "title": "A work", "author": "Doe, J", "year": "2020"},
+            "nonexistence": {"state": state, "confidence": "confirmed",
+                             "routes": [{"route": "doi", "status": "no_match"}],
+                             "decisive_signals": ["doi conflict"]},
+        }}}
+
+    def test_confirmed_absent_propagates_a_b_and_not_supported(self):
+        updated, changes = core_fabrication.propagate_nonexistence(
+            self._findings(), self._registry())
+        self.assertTrue(changes)
+        self.assertEqual(updated["nonexistent"][0]["r_id"], "R1")
+        self.assertEqual(updated["nonexistent"][0]["state"], "confirmed_absent")
+        occurrence = updated["occurrences"][0]
+        self.assertEqual(occurrence["judgment"], "Not Supported")
+        self.assertEqual(occurrence["prior_judgment"], "Supports")
+        self.assertEqual(occurrence["summary_category"], "A+B")
+        self.assertIn("nonexistent source as cited", occurrence["academic_practice"])
+        self.assertEqual(updated["references"][0]["category"], "A+B")
+
+    def test_probable_web_miss_is_recorded_without_overwriting_judgment(self):
+        updated, _changes = core_fabrication.propagate_nonexistence(
+            self._findings(), self._registry("not_found_after_search"))
+        self.assertEqual(updated["nonexistent"][0]["state"], "not_found_after_search")
+        self.assertEqual(updated["occurrences"][0]["judgment"], "Supports")
+
+    def test_propagation_is_idempotent(self):
+        first, _ = core_fabrication.propagate_nonexistence(
+            self._findings(), self._registry())
+        second, changes = core_fabrication.propagate_nonexistence(
+            first, self._registry())
+        self.assertEqual(changes, [])
+        self.assertEqual(len(second["nonexistent"]), 1)
+
+    def test_unmatched_source_is_not_invented_as_a_finding(self):
+        findings = self._findings()
+        findings["references"][0]["source_key"] = "other"
+        findings["references"][0]["verbatim"] = "Other, A. (2021). Different work."
+        updated, changes = core_fabrication.propagate_nonexistence(
+            findings, self._registry())
+        self.assertEqual(changes, [])
+        self.assertEqual(updated["nonexistent"], [])
+
+    def test_report_renders_propagated_nonexistence(self):
+        updated, _ = core_fabrication.propagate_nonexistence(
+            self._findings(), self._registry())
+        paper = {"paper_id": "P1", "path": "p.docx",
+                 "word_counts": {"total": 10, "text": 8, "references": 2}}
+        text = rr.render_md(paper, updated, rr.counts(updated), {})
+        self.assertIn("Nonexistent as cited", text)
 
 
 if __name__ == "__main__":
