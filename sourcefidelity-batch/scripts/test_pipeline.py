@@ -127,6 +127,7 @@ from sourcefidelity_core import chronology as core_chronology  # noqa: E402
 from sourcefidelity_core import title_scope as core_title_scope  # noqa: E402
 from sourcefidelity_core import multi_source as core_multi_source  # noqa: E402
 from sourcefidelity_core import findings_schema as core_findings_schema  # noqa: E402
+from sourcefidelity_core import evaluative as core_evaluative  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12730,6 +12731,53 @@ class NonProseCoverageTests(unittest.TestCase):
     def test_non_docx_omission_is_visible(self):
         coverage = ec.nonprose_coverage("/tmp/paper.pdf")
         self.assertTrue(coverage["skipped"])
+
+
+
+class EvaluativeAuditTests(unittest.TestCase):
+    """R180: source-dependency sentences need a disposition; analysis needs reason."""
+
+    def _findings(self, u_extra=None):
+        sentence = "The BBC's cultural authority and audience loyalty shape the market."
+        u = {"id": "U1", "paragraph_id": "P1", "statement": sentence,
+             "outcome": "possible_analysis", "signals": ["analysis"]}
+        if u_extra:
+            u.update(u_extra)
+        return {"paragraphs": [{"id": "P1", "text": sentence}],
+                "occurrences": [{"id": "C1", "paragraph_id": "P1",
+                                 "statement": "A cited statement.", "marker": "(Smith, 2020)"}],
+                "uncited": [u]}
+
+    def test_analysis_without_reason_is_rejected(self):
+        findings = core_evaluative.audit_findings(self._findings())
+        self.assertEqual(findings["evaluative_audit"]["entries"][0]["disposition"], "analysis")
+        errors = core_evaluative.validate_audit(findings)
+        self.assertTrue(any("lacks a reason" in error for error in errors))
+
+    def test_analysis_with_reason_is_accepted(self):
+        findings = core_evaluative.audit_findings(self._findings(
+            {"analysis_reason": "This is the student's evaluative interpretation."}))
+        self.assertEqual(core_evaluative.validate_audit(findings), [])
+
+    def test_analysis_containing_factual_span_is_rejected(self):
+        findings = core_evaluative.audit_findings(self._findings(
+            {"analysis_reason": "student view", "factual_span": "2023"}))
+        errors = core_evaluative.validate_audit(findings)
+        self.assertTrue(any("factual/date/value" in error for error in errors))
+
+    def test_cue_sentence_missing_disposition_is_rejected(self):
+        findings = {"paragraphs": [{"id": "P1", "text": "The studio's market power strongly protects licensing revenue across the region."}],
+                    "occurrences": [{"id": "C1", "paragraph_id": "P1", "statement": "other"}],
+                    "uncited": []}
+        findings = core_evaluative.audit_findings(findings)
+        self.assertTrue(any("no citation/U/analysis disposition" in error
+                            for error in core_evaluative.validate_audit(findings)))
+
+    def test_factual_u_sentence_is_not_analysis(self):
+        findings = self._findings({"outcome": "uncited"})
+        findings = core_evaluative.audit_findings(findings)
+        self.assertEqual(findings["evaluative_audit"]["entries"][0]["disposition"],
+                         "uncited_factual_claim")
 
 
 if __name__ == "__main__":

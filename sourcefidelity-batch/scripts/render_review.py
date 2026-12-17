@@ -33,6 +33,7 @@ from sourcefidelity_core import reference_correspondence  # noqa: E402
 from sourcefidelity_core import uncited_claims  # noqa: E402
 from sourcefidelity_core import chronology  # noqa: E402
 from sourcefidelity_core import findings_schema  # noqa: E402
+from sourcefidelity_core import evaluative  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -82,6 +83,8 @@ def validate(findings, inventory=None, task=None):
     for message in finding_counts.reconcile(findings):
         fail(message)
     for message in findings_schema.validate_nested(findings):
+        fail(message)
+    for message in evaluative.validate_audit(findings):
         fail(message)
     if any(item.get("claim_coverage") for item in
            (occurrences + uncited) if isinstance(item, dict)):
@@ -902,6 +905,7 @@ def main():
     findings = findings_schema.normalize_findings(findings)
     findings = uncited_claims.annotate_findings(findings)
     findings, _chronology_changes = chronology.annotate_findings(findings, registry_early)
+    findings = evaluative.audit_findings(findings)
     cached_report = link_states.load_cached_report(root, args.paper)
     if cached_report:
         rows = link_states.map_rows_to_references(
