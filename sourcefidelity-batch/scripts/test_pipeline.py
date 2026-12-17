@@ -117,6 +117,7 @@ from sourcefidelity_core import work_identity as core_work_identity  # noqa: E40
 from sourcefidelity_core import acquisition as core_acquisition  # noqa: E402
 from sourcefidelity_core import reference_verification as core_reference_verification  # noqa: E402
 from sourcefidelity_core import summary_builder as core_summary_builder  # noqa: E402
+from sourcefidelity_core import prior_claims as core_prior_claims  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -11361,6 +11362,86 @@ class LinkReconciliationTests(unittest.TestCase):
             "hyperlinks": {"dead": 2, "blocked": 1},
             "references": {"link_states": {"dead": 3, "blocked": 1}}})
         self.assertTrue(any("references.link_states.dead" in e for e in errors))
+
+
+
+class PriorClaimLedgerTests(unittest.TestCase):
+    """R193: prior cited/U claims deduplicate in document order."""
+
+    def _claim(self, cid, kind, **kwargs):
+        base = {"claim_id": cid, "kind": kind, "entity": "film",
+                "predicate": "earned", "value": "$100 million", "date": "2020",
+                "source_keys": ["A"], "locator": cid, "order": 1}
+        base.update(kwargs)
+        return base
+
+    def test_prior_supported_citation_covers_later_u(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("C1", "cited", status="Supports", locator="P1", order=1),
+            self._claim("U1", "uncited", locator="P2", order=2)])
+        entry = {row["claim_id"]: row for row in ledger["entries"]}["U1"]
+        self.assertEqual(entry["disposition"], "covered_by_prior_citation")
+        self.assertEqual(entry["reason"], "redundant_repetition")
+        self.assertEqual(entry["primary_id"], "C1")
+        self.assertEqual(ledger["locators_by_primary"]["C1"], ["P1", "P2"])
+        self.assertEqual(ledger["counts"]["covered_by_prior_citation"], 1)
+
+    def test_prior_qualified_citation_covers_later_u(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("C1", "cited", status="Qualified or Mixed", order=1),
+            self._claim("U1", "uncited", order=2)])
+        self.assertEqual(ledger["entries"][1]["disposition"], "covered_by_prior_citation")
+
+    def test_repeat_u_keeps_primary_and_attaches_later_locator(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("U1", "uncited", locator="P2", order=1),
+            self._claim("U2", "uncited", locator="P3", order=2)])
+        rows = {row["claim_id"]: row for row in ledger["entries"]}
+        self.assertEqual(rows["U1"]["disposition"], "primary_u")
+        self.assertEqual(rows["U2"]["disposition"], "duplicate_of_prior_u")
+        self.assertEqual(rows["U2"]["reason"], "repeat_u")
+        self.assertEqual(rows["U2"]["primary_id"], "U1")
+        self.assertEqual(ledger["counts"]["primary_u"], 1)
+        self.assertEqual(ledger["locators_by_primary"]["U1"], ["P2", "P3"])
+        self.assertIn("U2", rows["U1"]["repeat_ids"])
+
+    def test_prior_negative_judgment_does_not_create_coverage(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("C1", "cited", status="Not Supported", order=1),
+            self._claim("U1", "uncited", order=2)])
+        entry = ledger["entries"][1]
+        self.assertEqual(entry["disposition"], "primary_u")
+        self.assertEqual(entry["reason"], "prior_negative_no_coverage")
+        self.assertEqual(ledger["counts"]["primary_u"], 1)
+
+    def test_different_value_or_entity_stays_separate(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("U1", "uncited", value="$100 million", order=1),
+            self._claim("U2", "uncited", value="$200 million", order=2),
+            self._claim("U3", "uncited", entity="studio", order=3)])
+        self.assertEqual([row["disposition"] for row in ledger["entries"]],
+                         ["primary_u", "primary_u", "primary_u"])
+        self.assertEqual(ledger["counts"]["primary_u"], 3)
+
+    def test_low_confidence_match_is_separate(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("U1", "uncited", confidence=0.2, order=1),
+            self._claim("U2", "uncited", confidence=0.2, order=2)])
+        self.assertEqual([row["disposition"] for row in ledger["entries"]],
+                         ["low_confidence_separate", "low_confidence_separate"])
+
+    def test_different_source_does_not_cover(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("C1", "cited", status="Supports", source_keys=["A"], order=1),
+            self._claim("U1", "uncited", source_keys=["B"], order=2)])
+        self.assertEqual(ledger["entries"][1]["disposition"], "primary_u")
+
+    def test_disposition_map_is_stable(self):
+        ledger = core_prior_claims.build_ledger([
+            self._claim("C1", "cited", status="Supports", order=1),
+            self._claim("U1", "uncited", order=2)])
+        self.assertEqual(core_prior_claims.disposition_map(ledger),
+                         {"C1": "cited_occurrence", "U1": "covered_by_prior_citation"})
 
 
 if __name__ == "__main__":
