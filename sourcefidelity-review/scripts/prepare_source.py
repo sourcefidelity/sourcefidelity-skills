@@ -33,6 +33,7 @@ import page_map  # noqa: E402
 import detect_structure  # noqa: E402
 import pdf_quality  # noqa: E402
 from sourcefidelity_core import script_detect  # noqa: E402
+from sourcefidelity_core import pdf_completeness  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -417,6 +418,10 @@ def main():
 
     meta["text_sha256"] = sha256_file(os.path.join(out, "text.txt"))
     meta["pages_sha256"] = sha256_file(os.path.join(out, "pages.csv"))
+    completion = pdf_completeness.audit(out, pdf)
+    meta["completeness"] = completion
+    if completion["status"] != "complete":
+        meta["gaps"].append("PDF extraction completeness: " + "; ".join(completion["gaps"]))
     json.dump(meta, open(os.path.join(out, "meta.json"), "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
     write_readme(out, pdf, meta, pages)

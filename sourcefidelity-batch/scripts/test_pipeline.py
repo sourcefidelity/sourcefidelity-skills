@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import contextlib
+import csv
 import hashlib
 import json
 import os
@@ -134,6 +135,7 @@ from sourcefidelity_core import cross_language as core_cross_language  # noqa: E
 from sourcefidelity_core import source_binding as core_source_binding  # noqa: E402
 from sourcefidelity_core import course_urls as core_course_urls  # noqa: E402
 from sourcefidelity_core import web_candidates as core_web_candidates  # noqa: E402
+from sourcefidelity_core import pdf_completeness as core_pdf_completeness  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13040,6 +13042,57 @@ class WebReferenceResolutionTests(unittest.TestCase):
             report = rwr.resolve(str(root), "")
         self.assertEqual(report["records"][0]["retrieval_status"], "search_required")
         self.assertEqual(report["counts"]["retrieved"], 0)
+
+
+
+class PdfCompletenessTests(unittest.TestCase):
+    """R148: extraction completeness is audited and gaps are explicit."""
+
+    def _write(self, tmp, pages):
+        rows = []
+        blocks = []
+        for page in pages:
+            rows.append({"pdf_page": str(page), "printed_folio": str(page),
+                         "source": "native", "confidence": "1.0", "chars": "10", "words": "2"})
+            blocks.append(f"=== PDF p{page} | printed p{page} | native | conf 1.0 ===\nhello world")
+        with open(os.path.join(tmp, "text.txt"), "w", encoding="utf-8") as handle:
+            handle.write("\n".join(blocks))
+        with open(os.path.join(tmp, "pages.csv"), "w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=["pdf_page", "printed_folio", "source",
+                                                         "confidence", "chars", "words"])
+            writer.writeheader()
+            writer.writerows(rows)
+        with open(os.path.join(tmp, "meta.json"), "w", encoding="utf-8") as handle:
+            json.dump({"page_count": len(pages)}, handle)
+
+    def test_complete_extraction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(tmp, [1, 2, 3])
+            result = core_pdf_completeness.audit(tmp)
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["coverage"], 1.0)
+        self.assertEqual(result["missing_pages"], [])
+
+    def test_missing_page_is_partial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(tmp, [1, 2, 3])
+            # Remove page 3 from text only.
+            path = os.path.join(tmp, "text.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("=== PDF p1 | printed p1 | native | conf 1.0 ===\nhello\n"
+                             "=== PDF p2 | printed p2 | native | conf 1.0 ===\nhello")
+            result = core_pdf_completeness.audit(tmp)
+        self.assertEqual(result["status"], "partial")
+        self.assertIn(3, result["missing_pages"])
+
+    def test_empty_extraction_is_incomplete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(tmp, [1, 2])
+            path = os.path.join(tmp, "text.txt")
+            open(path, "w", encoding="utf-8").write("")
+            result = core_pdf_completeness.audit(tmp)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertTrue(result["gaps"])
 
 
 if __name__ == "__main__":
