@@ -12544,5 +12544,32 @@ class NestedFindingsSchemaTests(unittest.TestCase):
             rr.validate(findings)
 
 
+
+class UncitedCapTests(unittest.TestCase):
+    """R186: no hard cap on uncited clauses; short quotes stay inventoried."""
+
+    def test_three_uncited_clauses_are_all_emitted(self):
+        text = ("Smith (2020) found that uptake rose in 2021. "
+                "The sequel grossed $466 million worldwide in 2021 and 2022. "
+                "The studio opened the film in 14 markets in 2021. "
+                "The film sold 3 million tickets in 2022.")
+        start = text.index("(2020)")
+        rows = ec.clause_uncited([{"id": "P1", "text": text}],
+                                 [{"id": "C1", "paragraph_id": "P1",
+                                   "start": start, "end": start + 6}])
+        self.assertGreaterEqual(len(rows), 3)
+        self.assertEqual(len([row for row in rows if row["outcome"] == "uncited"]), 3)
+
+    def test_short_quote_is_inventoried_with_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "paper.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("The report calls it \u201ccommon market\u201d in the text.\n"
+                             "References\nSmith, J. (2020). A work. Journal.\n")
+            data = ec.build(path, "P1")
+        self.assertTrue(data["quotes"])
+        self.assertTrue(any(q.get("short_quote") for q in data["quotes"]))
+
+
 if __name__ == "__main__":
     unittest.main()

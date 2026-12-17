@@ -57,7 +57,7 @@ NARRATIVE_RE = re.compile(
 YEAR_ONLY_RE = re.compile(r"\(\s*(" + YEAR + r")\s*\)")
 ETAL_RE = re.compile(r"\b([A-Z][A-Za-z'’\-]+)\s+et\s+al\.?\s*\((" + YEAR + r")\)")
 PAGE_RE = re.compile(r"\b(p{1,2}\.\s*[\d–\-]+)")
-QUOTE_RE = re.compile(r"[“\"]([^”\"]{25,600})[”\"]")
+QUOTE_RE = re.compile(r"[“\"]([^”\"]{1,600})[”\"]")
 SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z“\"(])")
 FACT_RE = re.compile(r"(\d+(?:[.,]\d+)?\s*%|\b(?:19|20)\d{2}\b|\b\d{1,3}(?:,\d{3})+\b|\$\s?\d)")
 APPENDIX_RE = re.compile(r"^\s*(appendix|appendices)\b", re.I)
@@ -329,7 +329,7 @@ def clause_uncited(paragraphs, citations, limit=None):
             signals = _clause_signals(text)
             words = len(text.split())
             substantive = (words >= 8 and bool(signals)) or words >= 12
-            if not substantive or emitted >= 2:
+            if not substantive:
                 continue
             if scope["coverage"] == "continuation":
                 outcome = "possible_continuation"
@@ -508,13 +508,15 @@ def build(path, paper_id):
     for p in paragraphs:
         for m in QUOTE_RE.finditer(p["text"]):
             body = m.group(1).strip()
-            if len(body.split()) < 6:
+            words = len(body.split())
+            if words < 2:
                 continue
             quotes.append({
                 "id": f"Q{len(quotes) + 1}",
                 "paragraph_id": p["id"],
                 "quote": body,
-                "words": len(body.split()),
+                "words": words,
+                "short_quote": words < 6,
                 "has_nearby_citation": any(c["paragraph_id"] == p["id"] for c in citations),
             })
 
