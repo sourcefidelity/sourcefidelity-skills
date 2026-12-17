@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 
 from . import prior_claims
+from . import reference_correspondence
 from . import summary_builder
 
 CATEGORIES = ("A", "B", "HL")
@@ -122,6 +123,9 @@ def render_counts(findings):
                 counts[category] = len(summary.get("hyperlinks_missing") or [])
             else:
                 counts[category] = len(summary.get(SUMMARY_KEYS[category]) or [])
+    correspondence = reference_correspondence.summary_fields(
+        findings.get("reference_correspondence"))
+    counts["B"] = counts.get("B", 0) + correspondence["reference_findings"]
     return counts
 
 
@@ -188,4 +192,16 @@ def reconcile(findings):
         messages.append(
             f"summary hyperlinks_missing has {len(missing)} work(s); "
             f"evidenced HL findings have {len(derived['HL']['ids'])}")
+    report = findings.get("reference_correspondence")
+    if isinstance(report, dict):
+        fields = reference_correspondence.summary_fields(report)
+        summary_rc = summary.get("reference_correspondence") or {}
+        for key in ("uncited_references", "citations_without_references",
+                    "reference_findings"):
+            if key in summary_rc and summary_rc[key] != fields[key]:
+                messages.append(
+                    f"summary reference_correspondence.{key} {summary_rc[key]} != "
+                    f"audit {fields[key]}")
+        if fields["reference_findings"] and not summary_rc and not summary.get("category_b"):
+            messages.append("reference correspondence has findings but summary reports none")
     return messages

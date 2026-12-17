@@ -29,6 +29,8 @@ from sourcefidelity_core import judgment_guard  # noqa: E402
 from sourcefidelity_core import summary_builder  # noqa: E402
 from sourcefidelity_core import prior_claims  # noqa: E402
 from sourcefidelity_core import fabrication  # noqa: E402
+from sourcefidelity_core import reference_correspondence  # noqa: E402
+from sourcefidelity_core import uncited_claims  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -77,6 +79,10 @@ def validate(findings, inventory=None, task=None):
         fail(f"duplicate IDs: {duplicates}")
     for message in finding_counts.reconcile(findings):
         fail(message)
+    if any(item.get("claim_coverage") for item in
+           (occurrences + uncited) if isinstance(item, dict)):
+        for message in uncited_claims.validate_coverage(findings):
+            fail(message)
     for message in judgment_guard.errors(findings):
         fail(message)
     refs_by_id = {ref["id"]: ref for ref in references}
@@ -404,6 +410,10 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
             lines.append("Category A academic integrity violation: " + "; ".join(summary["category_a"]) + ".")
         if summary.get("category_b"):
             lines.append("Category B academic integrity violation: " + "; ".join(summary["category_b"]) + ".")
+    correspondence = findings.get("reference_correspondence") or {}
+    corr_line = reference_correspondence.summary_line(correspondence)
+    if corr_line:
+        lines.append(corr_line)
     nonexistent = findings.get("nonexistent", []) or []
     if nonexistent:
         refs_nonexistent = ", ".join(
@@ -546,6 +556,7 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
         lines.append(f"- **{item['id']} — {item.get('locator', '')}.** \"{item.get('statement', '')}\" "
                      f"{item.get('source_status', '')} {item.get('search', '')} "
                      f"Category B ({item.get('type', 'uncited claim')})."
+                     + (f" Claim status: {item['claim_status']}." if item.get('claim_status') else "")
                      + repeat
                      + (f" Screen: {item['screen_status']}." if item.get('screen_status') else "")
                      + (f" Cited-source candidate: {item['apparent_source_r_id']} ({item['cited_match_label']})."
@@ -691,7 +702,12 @@ def _render_summary(paper, findings, occ_counts, registry, profile, root, metric
             "citation_findings": counts["B"],
             "uncited_passages": prior_counts["primary_uncited"],
             "uncited_entries": prior_counts["uncited_entries"],
+            **reference_correspondence.summary_fields(
+                findings.get("reference_correspondence")),
         },
+        "reference_correspondence": findings.get("reference_correspondence") or {},
+        "uncited_status_counts": uncited_claims.status_counts(findings),
+        "cited_claim_status_counts": uncited_claims.cited_counts(findings),
         "abstract_attention": len(findings.get("abstract_attention", []) or []),
         "sources": list(by_key.values()),
         "misrepresented_sources": misrepresented,
@@ -874,6 +890,9 @@ def main():
             fail("reading gate missing occurrence(s): " + ", ".join(missing))
     registry_early = load(os.path.join(root, "source_registry.json"), {}).get("works", {})
     findings, _nonexistence_changes = fabrication.propagate_nonexistence(findings, registry_early)
+    correspondence = reference_correspondence.audit(findings, inventory, task)
+    findings = reference_correspondence.apply_to_findings(findings, correspondence)
+    findings = uncited_claims.annotate_findings(findings)
     validate(findings, inventory, task)
     if args.inventory:
         reconcile(findings, inventory)

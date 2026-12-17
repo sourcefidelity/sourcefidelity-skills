@@ -264,6 +264,51 @@ def check_formatting(root, pid):
             warns.append("formatting audit ran before worker findings; body-title "
                          "check was skipped and must be rerun")
     return warns
+def check_reference_correspondence(root, pid, summary):
+    """R152: audit parity for uncited references and missing-reference citations."""
+    errors = []
+    path = os.path.join(root, "_work", pid, "reference-correspondence.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            audit = json.load(handle)
+    except (OSError, ValueError):
+        return errors
+    counts = audit.get("counts") or {}
+    summary_fields = {}
+    for source in (summary.get("reference_correspondence") or {},
+                   summary.get("category_b") or {}):
+        if isinstance(source, dict):
+            for key in ("uncited_references", "citations_without_references",
+                        "reference_findings"):
+                if key in source and key not in summary_fields:
+                    summary_fields[key] = source[key]
+    for key in ("uncited_references", "citations_without_references", "reference_findings"):
+        audit_value = int(counts.get(key) or 0)
+        if key in summary_fields and summary_fields[key] != audit_value:
+            errors.append(f"reference correspondence {key} summary {summary_fields[key]} "
+                          f"!= audit {audit_value}")
+        if audit_value and not summary_fields.get(key):
+            errors.append(f"reference correspondence has {audit_value} {key} but summary reports none")
+    findings_path = os.path.join(root, "_work", pid, "findings.json")
+    try:
+        with open(findings_path, encoding="utf-8") as handle:
+            findings = json.load(handle)
+    except (OSError, ValueError):
+        findings = {}
+    cited = set()
+    for occ in findings.get("occurrences", []) or []:
+        cited.update(occ.get("cited_r_ids") or [])
+        for src in occ.get("sources") or []:
+            if isinstance(src, dict) and src.get("r_id"):
+                cited.add(src["r_id"])
+    uncited_ids = {rid for entry in audit.get("uncited_references", []) or []
+                   for rid in (entry.get("r_ids") or [])}
+    overlap = sorted(cited & uncited_ids)
+    if overlap:
+        errors.append(f"reference(s) reported both cited and uncited: {', '.join(overlap)}")
+    return errors
+
+
 def check_nonexistence(root, pid, summary, registry):
     """Every claimed nonexistent source needs a registry block and a findings entry."""
     errors = []
@@ -352,6 +397,8 @@ def main():
         except ValueError:
             summary = {}
         nerrs = check_nonexistence(root, pid, summary, registry) if summary else []
+        rerrs = check_reference_correspondence(root, pid, summary) if summary else []
+        nerrs += rerrs
         format_warns = check_formatting(root, pid) if summary else []
         errors += [f"{pid}: {e}" for e in errs + ferrs + nerrs]
         warnings += [f"{pid}: {w}" for w in warns + fwarns + format_warns]

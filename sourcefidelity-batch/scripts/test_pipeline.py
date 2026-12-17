@@ -120,6 +120,8 @@ from sourcefidelity_core import summary_builder as core_summary_builder  # noqa:
 from sourcefidelity_core import prior_claims as core_prior_claims  # noqa: E402
 from sourcefidelity_core import continuation as core_continuation  # noqa: E402
 from sourcefidelity_core import fabrication as core_fabrication  # noqa: E402
+from sourcefidelity_core import reference_correspondence as core_reference_correspondence  # noqa: E402
+from sourcefidelity_core import uncited_claims as core_uncited_claims  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -11910,6 +11912,154 @@ class NonexistencePropagationTests(unittest.TestCase):
                  "word_counts": {"total": 10, "text": 8, "references": 2}}
         text = rr.render_md(paper, updated, rr.counts(updated), {})
         self.assertIn("Nonexistent as cited", text)
+
+
+
+class ReferenceCorrespondenceTests(unittest.TestCase):
+    """R150–R153: reference-list audit, summary, validation and U cross-links."""
+
+    def _findings(self):
+        return {
+            "references": [
+                {"id": "R1", "source_key": "a", "verbatim": "Alpha, A. (2020). One."},
+                {"id": "R2", "source_key": "b", "verbatim": "Beta, B. (2021). Two."},
+            ],
+            "occurrences": [
+                {"id": "C1", "marker": "(Alpha, 2020)", "cited_r_ids": ["R1"],
+                 "statement": "Alpha says one.", "judgment": "Supports", "sources": []},
+            ],
+            "uncited": [
+                {"id": "U1", "statement": "The film earned $100 million in 2020.",
+                 "expected_source": "box office"},
+            ],
+            "summary": {},
+        }
+
+    def test_uncited_reference_and_citation_without_reference(self):
+        findings = self._findings()
+        findings["occurrences"].append({
+            "id": "C2", "marker": "(Nobody, 2022)", "cited_r_ids": [],
+            "statement": "Nobody says two.", "judgment": "Not Judged", "sources": []})
+        report = core_reference_correspondence.audit(findings)
+        self.assertEqual(report["counts"]["uncited_references"], 1)
+        self.assertEqual(report["counts"]["citations_without_references"], 1)
+        self.assertEqual(report["counts"]["reference_findings"], 2)
+        self.assertEqual(report["uncited_references"][0]["r_id"], "R2")
+
+    def test_alias_duplicate_keys_are_not_uncited(self):
+        findings = self._findings()
+        findings["references"] = [
+            {"id": "R1", "source_key": "a", "verbatim": "Alpha, A. (2020). One."},
+            {"id": "R2", "source_key": "a", "verbatim": "Alpha, A. (2020). One."},
+        ]
+        report = core_reference_correspondence.audit(findings)
+        self.assertEqual(report["counts"]["uncited_references"], 0)
+
+    def test_ambiguous_mapping_is_unresolved_not_uncited(self):
+        findings = self._findings()
+        findings["occurrences"][0]["cited_r_ids"] = []
+        inventory = {"occurrences": [{"id": "C1", "candidate_id": "X1", "cited_r_ids": []}]}
+        task = {"candidates": {"citations": [{"id": "X1", "candidate_r_ids": ["R1", "R2"]}]}}
+        report = core_reference_correspondence.audit(findings, inventory, task)
+        self.assertEqual(report["counts"]["unresolved"], 1)
+        self.assertEqual(report["counts"]["uncited_references"], 0)
+
+    def test_full_text_crosslink_records_without_changing_counts(self):
+        findings = self._findings()
+        report = core_reference_correspondence.audit(
+            findings, source_texts={"R2": "The film earned $100 million in 2020."})
+        self.assertEqual(len(report["crosslinks"]), 1)
+        self.assertEqual(report["crosslinks"][0]["r_id"], "R2")
+        updated = core_reference_correspondence.apply_to_findings(findings, report)
+        self.assertEqual(updated["uncited"][0]["apparent_uncited_r_id"], "R2")
+        self.assertEqual(report["counts"]["reference_findings"], 1)
+
+    def test_summary_and_render_include_correspondence(self):
+        findings = self._findings()
+        report = core_reference_correspondence.audit(findings)
+        findings = core_reference_correspondence.apply_to_findings(findings, report)
+        counts = fc.render_counts(findings)
+        self.assertEqual(counts["B"], 2)
+        paper = {"paper_id": "P1", "path": "p.docx",
+                 "word_counts": {"total": 10, "text": 8, "references": 2}}
+        text = rr.render_md(paper, findings, rr.counts(findings), {})
+        self.assertIn("Category B reference-list correspondence", text)
+        summary = rr.render_summary(paper, findings, rr.counts(findings), {}, {}, "/tmp")
+        self.assertEqual(summary["category_b"]["uncited_references"], 1)
+        self.assertEqual(summary["category_b"]["reference_findings"], 1)
+
+    def test_validator_detects_missing_or_mismatched_correspondence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "_work" / "P1"
+            work.mkdir(parents=True)
+            (work / "reference-correspondence.json").write_text(json.dumps(
+                {"counts": {"uncited_references": 1, "citations_without_references": 0,
+                            "reference_findings": 1},
+                 "uncited_references": [{"r_ids": ["R2"]}]}), encoding="utf-8")
+            summary = {"category_b": {"uncited_references": 0}}
+            errors = vb.check_reference_correspondence(tmp, "P1", summary)
+            self.assertTrue(errors)
+            summary = {"category_b": {"uncited_references": 1, "reference_findings": 1}}
+            self.assertEqual(vb.check_reference_correspondence(tmp, "P1", summary), [])
+
+
+class ClaimCoverageTests(unittest.TestCase):
+    """R161/R162/R167/R168: atomic claims, statuses and structured coverage."""
+
+    def test_three_fact_u_becomes_three_atomic_claims(self):
+        findings = {"occurrences": [], "uncited": [{
+            "id": "U1", "expected_source": "box office",
+            "statement": "The film earned $100 million in 2020; the sequel earned $200 million in 2021; the studio announced a third film in 2022."}]}
+        updated = core_uncited_claims.annotate_findings(findings)
+        claims = updated["uncited"][0]["claim_coverage"]
+        self.assertEqual(len(claims), 3)
+        self.assertEqual([claim["value"] for claim in claims],
+                         ["$100 million", "$200 million", ""])
+        self.assertEqual([claim["date"] for claim in claims], ["2020", "2021", "2022"])
+        self.assertEqual(core_uncited_claims.validate_coverage(updated), [])
+        self.assertEqual(fc.render_counts(updated)["B"], 1)
+
+    def test_status_taxonomy_and_counts(self):
+        findings = {"occurrences": [], "uncited": [
+            {"id": "U1", "statement": "The film earned $100 million in 2020.",
+             "expected_source": "box office"},
+            {"id": "U2", "statement": "The film is groundbreaking and iconic."},
+            {"id": "U3", "statement": "The film is covered by a prior citation.",
+             "prior_claim_disposition": "covered_by_prior_citation"},
+        ]}
+        before = fc.render_counts(findings)["B"]
+        updated = core_uncited_claims.annotate_findings(findings)
+        counts = core_uncited_claims.status_counts(updated)
+        self.assertEqual(counts["source_required"], 1)
+        self.assertEqual(counts["analysis"], 1)
+        self.assertEqual(counts["covered_by_prior_citation"], 1)
+        self.assertEqual(fc.render_counts(updated)["B"], before)
+
+    def test_cited_claim_coverage_does_not_inflate_c_counts(self):
+        findings = {"uncited": [], "occurrences": [{
+            "id": "C1", "statement": "The film earned $100 million in 2020 and the sequel earned $200 million.",
+            "judgment": "Qualified or Mixed", "cited_r_ids": ["R1"],
+            "sources": [{"r_id": "R1", "evidence": "the film earned money",
+                         "locator": "p. 2"}]}]}
+        updated = core_uncited_claims.annotate_findings(findings)
+        claims = updated["occurrences"][0]["claim_coverage"]
+        self.assertEqual(len(claims), 2)
+        self.assertTrue(all(claim["status"] == "qualified" for claim in claims))
+        self.assertEqual(core_uncited_claims.cited_counts(updated)["qualified"], 2)
+        self.assertEqual(fc.render_counts(updated)["A"], 0)
+
+    def test_review_and_summary_carry_structured_status(self):
+        findings = {"references": [], "occurrences": [], "works": [],
+                    "uncited": [{"id": "U1", "locator": "P1",
+                                 "statement": "The film earned $100 million in 2020.",
+                                 "expected_source": "box office"}], "summary": {}}
+        findings = core_uncited_claims.annotate_findings(findings)
+        paper = {"paper_id": "P1", "path": "p.docx",
+                 "word_counts": {"total": 10, "text": 8, "references": 2}}
+        text = rr.render_md(paper, findings, rr.counts(findings), {})
+        self.assertIn("Claim status: source_required", text)
+        summary = rr.render_summary(paper, findings, rr.counts(findings), {}, {}, "/tmp")
+        self.assertEqual(summary["uncited_status_counts"]["source_required"], 1)
 
 
 if __name__ == "__main__":
