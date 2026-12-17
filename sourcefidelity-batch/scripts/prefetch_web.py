@@ -15,8 +15,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[1] / "sourcefidelity-shared"))
 import fetch_web_sources as fws
 import web_cache
+from sourcefidelity_core import web_candidates
 
 
 def candidates(root):
@@ -73,21 +75,44 @@ def main(argv=None):
         results = json.load(open(args.apply_results, encoding="utf-8"))
         if isinstance(results, dict):
             results = results.get("results") or results.get("works") or []
-        urls = {row["url"]: row["source_key"] for row in results
-                if row.get("url") and row.get("source_key")}
-        fws.fetch_urls(root, urls, allow_wayback=True)
         import registry_store
 
+        registry = json.load(open(os.path.join(root, "source_registry.json"), encoding="utf-8"))
+        works = registry.get("works", {})
+        grouped = {}
+        for row in results:
+            if isinstance(row, dict) and row.get("source_key"):
+                grouped.setdefault(row["source_key"], []).append(row)
+        urls = {}
+        rejected = []
+        ambiguous = []
+        for key, rows in grouped.items():
+            record = works.get(key) or {}
+            reference = {**(record.get("identity") or {}),
+                         "url": (record.get("identity") or {}).get("url", "")}
+            ranked = web_candidates.rank(reference, rows)
+            for row in ranked:
+                if row["status"] == "accepted":
+                    urls[row["url"]] = key
+                elif row["status"] in ("ambiguous", "alternate_repost"):
+                    ambiguous.append({"source_key": key, "url": row["url"],
+                                      "status": row["status"], "score": row["score"]})
+                else:
+                    rejected.append({"source_key": key, "url": row["url"],
+                                     "status": row["status"], "reason": row["reason"]})
+        fws.fetch_urls(root, urls, allow_wayback=True)
+
         def update(payload):
-            works = payload.setdefault("works", {})
+            records = payload.setdefault("works", {})
             for url, key in urls.items():
-                record = works.get(key)
+                record = records.get(key)
                 if record:
                     record.setdefault("identity", {})["url"] = url
             return sorted(urls.values())
 
         registry_store.mutate(root, update)
-        print(json.dumps({"applied_urls": len(urls)}, indent=1))
+        print(json.dumps({"applied_urls": len(urls), "ambiguous": ambiguous,
+                          "rejected": rejected}, indent=1))
         return 0
     if args.search_plan:
         plan = search_plan(root)

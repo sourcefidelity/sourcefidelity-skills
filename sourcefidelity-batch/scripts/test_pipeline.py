@@ -132,6 +132,7 @@ from sourcefidelity_core import evaluative as core_evaluative  # noqa: E402
 from sourcefidelity_core import cross_language as core_cross_language  # noqa: E402
 from sourcefidelity_core import source_binding as core_source_binding  # noqa: E402
 from sourcefidelity_core import course_urls as core_course_urls  # noqa: E402
+from sourcefidelity_core import web_candidates as core_web_candidates  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -12924,6 +12925,59 @@ class CourseUrlBindingTests(unittest.TestCase):
             "extraction": "/tmp/croteau.txt"}}}
         missed = core_source_binding.audit_task(task, registry)
         self.assertEqual(missed[0]["edition_relation"], "different_edition")
+
+
+
+class WebCandidateRankingTests(unittest.TestCase):
+    """R142: web-search candidates are ranked and identity-gated."""
+
+    def _ref(self):
+        return {"title": "A report on media policy", "author": "Smith, J.",
+                "year": "2024", "url": "https://bbc.co.uk/report"}
+
+    def test_official_match_is_accepted_and_wrong_site_is_rejected(self):
+        ranked = core_web_candidates.rank(self._ref(), [
+            {"url": "https://bbc.co.uk/report", "title": "A report on media policy",
+             "author": "Smith", "year": "2024"},
+            {"url": "https://other.example/x", "title": "A report on media policy",
+             "author": "", "year": "2024"},
+        ])
+        self.assertEqual(ranked[0]["status"], "accepted")
+        self.assertEqual(ranked[1]["status"], "ambiguous")
+
+    def test_repost_is_marked_alternate_repost(self):
+        ranked = core_web_candidates.rank(self._ref(), [
+            {"url": "https://repost.example/mirror", "title": "A report on media policy",
+             "author": "Smith", "year": "2024", "kind": "repost"}])
+        self.assertEqual(ranked[0]["status"], "alternate_repost")
+
+    def test_snippet_only_result_is_rejected(self):
+        ranked = core_web_candidates.rank(self._ref(), [
+            {"snippet": "A report on media policy", "title": ""}])
+        self.assertEqual(ranked[0]["status"], "rejected")
+        self.assertEqual(ranked[0]["reason"], "snippet_or_missing_metadata")
+
+    def test_apply_results_accepts_only_gated_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "_work").mkdir()
+            (root / "source_registry.json").write_text(json.dumps({"works": {"k": {
+                "identity": {"title": "A report on media policy", "author": "Smith, J.",
+                             "year": "2024", "url": "https://bbc.co.uk/report"}}}}), encoding="utf-8")
+            results = os.path.join(tmp, "results.json")
+            with open(results, "w", encoding="utf-8") as handle:
+                json.dump({"results": [
+                    {"source_key": "k", "url": "https://bbc.co.uk/report",
+                     "title": "A report on media policy", "author": "Smith", "year": "2024"},
+                    {"source_key": "k", "url": "https://other.example/x",
+                     "title": "A report on media policy", "author": "", "year": "2024"}]}, handle)
+            with mock.patch.object(pw.fws, "fetch_urls") as fetched, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                code = pw.main(["--batch", tmp, "--apply-results", results])
+            registry = json.loads((root / "source_registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(code, 0)
+        self.assertEqual(fetched.call_args[0][1], {"https://bbc.co.uk/report": "k"})
+        self.assertEqual(registry["works"]["k"]["identity"]["url"], "https://bbc.co.uk/report")
 
 
 if __name__ == "__main__":
