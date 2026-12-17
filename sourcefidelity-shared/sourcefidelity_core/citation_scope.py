@@ -13,9 +13,10 @@ from .sentence_split import source_sentence_spans
 
 VERSION = "citation-scope-v1"
 
+# Strong continuation cues only. Pronouns such as "it" or "its" can start a
+# new factual claim; R149 verifies the source before any extension is adopted.
 _ANAPHORA = re.compile(
-    r"^\s*(?:this|these|such|that|those|the same|it|its|they|their|he|she|his|her|"
-    r"the film|the series|the company|the report|the study|the above|the latter)\b",
+    r"^\s*(?:this|these|such|that|those|the same|the above|the latter)\b",
     re.I,
 )
 _CLAUSE_CUT = re.compile(
@@ -37,7 +38,7 @@ def _clauses(text, sentence_span):
             clauses.append((start + cursor, start + cut))
         cursor = match.end()
     if body[cursor:].strip():
-        clauses.append((start + cursor, start + end))
+        clauses.append((start + cursor, end))
     return clauses or [(start, end)]
 
 
@@ -116,7 +117,9 @@ def build_scopes(text, citations=None, paragraph_id="P1"):
             direction = "unresolved"
             citations_here = []
             evidence = ""
+            coverage = "none"
             if direct:
+                coverage = "direct"
                 citations_here = direct
                 c = direct[0]
                 if c["start"] <= clause_span[0] and c["end"] < clause_span[1]:
@@ -129,10 +132,12 @@ def build_scopes(text, citations=None, paragraph_id="P1"):
                 citations_here = list(scopes[-1]["citations"])
                 direction = "preceding_citation_to_u"
                 evidence = "anaphora within sentence"
+                coverage = "continuation"
             elif c_index == 0 and previous_citations and _ANAPHORA.search(clause_text):
                 citations_here = [dict(c) for c in previous_citations]
                 direction = "preceding_citation_to_u"
                 evidence = "anaphora across adjacent sentence"
+                coverage = "continuation"
             else:
                 citations_here = []
             record = CitationScope(
@@ -144,6 +149,7 @@ def build_scopes(text, citations=None, paragraph_id="P1"):
                 direction=direction,
                 attribution_unit=f"{paragraph_id}-AU{scope_number}",
                 continuation_evidence=evidence,
+                coverage=coverage,
             ).as_dict()
             record["text"] = clause_text
             record["clause_index"] = c_index

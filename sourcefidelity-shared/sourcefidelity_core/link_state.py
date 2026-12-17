@@ -18,6 +18,15 @@ _BLOCKED = {"blocked", "login-page", "login"}
 _UNREACHABLE = {"unreachable", "tls", "timeout", "dns", "ssl_error"}
 
 
+def is_crossref_chooser(url):
+    """True for a DOI redirect that lands on a Crossref chooser/record page."""
+    lowered = str(url or "").casefold()
+    return ("chooser.crossref.org" in lowered
+            or "crossref.org/chooser" in lowered
+            or "crossref.org/doi/" in lowered
+            or "/chooser?" in lowered)
+
+
 def classify_row(row):
     """Return (primary_state, classification, evidence) for one raw audit row."""
     row = row or {}

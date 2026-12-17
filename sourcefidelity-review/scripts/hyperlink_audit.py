@@ -28,7 +28,12 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+SKILLS = os.path.dirname(os.path.dirname(HERE))
+SHARED = os.path.join(SKILLS, "sourcefidelity-shared")
+if SHARED not in sys.path:
+    sys.path.insert(0, SHARED)
 import public_fetch
+from sourcefidelity_core.link_state import is_crossref_chooser  # noqa: E402
 try:
     import http_cache
 except ImportError:  # pragma: no cover
@@ -484,6 +489,10 @@ def fetch_state(url, timeout=10):
     body = fetched.get("body", b"")
 
     lowered = (final or "").lower()
+    if is_crossref_chooser(final):
+        return {**detail, "state": "record-only",
+                "detail": f"DOI redirect to Crossref chooser: {final[:160]}",
+                "environment": False}
     if any(word in lowered for word in ("login", "signin", "sign-in", "consent", "captcha")):
         return {**detail, "state": "login-page", "detail": final[:160],
                 "environment": False}

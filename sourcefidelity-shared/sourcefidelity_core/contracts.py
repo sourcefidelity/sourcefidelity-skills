@@ -136,6 +136,7 @@ class CitationScope:
     direction: str = "within_sentence_direct"
     attribution_unit: str = ""
     continuation_evidence: str = ""
+    coverage: str = "direct"
 
     def as_dict(self):
         return {
@@ -148,6 +149,7 @@ class CitationScope:
             "direction": self.direction,
             "attribution_unit": self.attribution_unit,
             "continuation_evidence": self.continuation_evidence,
+            "coverage": self.coverage,
         }
 
 
@@ -320,6 +322,8 @@ def validate_citation_scope(record):
         errors.append("citation scope citations must be a list")
     if record.get("direction") not in CITATION_DIRECTIONS:
         errors.append("citation scope has unknown direction")
+    if record.get("coverage") not in ("direct", "continuation", "none"):
+        errors.append("citation scope has unknown coverage")
     return errors
 
 

@@ -36,8 +36,11 @@ _utf8_streams()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REVIEW_SKILL = os.path.dirname(HERE)
+SKILLS = os.path.dirname(REVIEW_SKILL)
 sys.path.insert(0, os.path.join(REVIEW_SKILL, "scripts"))
+sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-shared"))
 import hyperlink_audit as ha  # noqa: E402
+from sourcefidelity_core.citation_scope import build_scopes as build_citation_scopes  # noqa: E402
 
 REF_HEAD_RE = re.compile(
     r"^\s*(references?|references?\s+lists?|reference\s+lists?|list\s+of\s+references|"
@@ -301,7 +304,7 @@ def _clause_signals(text):
 
 
 def clause_uncited(paragraphs, citations, limit=None):
-    """Clause-level uncited claims and possible continuations after citations."""
+    """Clause-level uncited claims and continuations using R181 scopes."""
     by_paragraph = {}
     for citation in citations:
         by_paragraph.setdefault(citation["paragraph_id"], []).append(citation)
@@ -310,36 +313,37 @@ def clause_uncited(paragraphs, citations, limit=None):
         paragraph_citations = by_paragraph.get(paragraph["id"], [])
         if not paragraph_citations:
             continue                      # wholly uncited paragraphs keep one U
-        spans = _clause_spans(paragraph["text"])
-        if len(spans) < 2:
+        scope_result = build_citation_scopes(paragraph["text"], paragraph_citations, paragraph["id"])
+        scopes = scope_result["scopes"]
+        if not scopes:
             continue
-        covered = []
-        for start, end, text in spans:
-            hit = [citation for citation in paragraph_citations
-                   if citation.get("start", 0) < end
-                   and start < citation.get("end", 0)]
-            covered.append(hit)
-        if all(covered):
-            continue                      # every clause has its citation
+        if all(scope["coverage"] == "direct" for scope in scopes):
+            continue                      # every clause is directly cited
         emitted = 0
-        for index, (start, end, text) in enumerate(spans):
-            if covered[index]:
+        for index, scope in enumerate(scopes):
+            start, end = scope["clause_span"]
+            text = scope["text"]
+            scope_citations = scope.get("citations") or []
+            if scope["coverage"] == "direct":
                 continue
             signals = _clause_signals(text)
             words = len(text.split())
             substantive = (words >= 8 and bool(signals)) or words >= 12
             if not substantive or emitted >= 2:
                 continue
-            previous_cited = index > 0 and bool(covered[index - 1])
-            factual = any(name in signals for name in ("fact", "name", "claim", "quote"))
-            analysis_only = "analysis" in signals and not factual
-            strong_continuation = bool(re.match(
-                r"^(?:this|these|such|that|the same)\b", text, re.I))
-            continuation = strong_continuation or ((not factual) and (
-                bool(CONTINUATION.match(text))
-                or (previous_cited and not any(name in signals for name in ("fact", "name")))))
-            outcome = ("possible_analysis" if analysis_only else
-                       "possible_continuation" if continuation else "uncited")
+            if scope["coverage"] == "continuation":
+                outcome = "possible_continuation"
+            else:
+                previous_cited = index > 0 and bool(scopes[index - 1].get("citations"))
+                factual = any(name in signals for name in ("fact", "name", "claim", "quote"))
+                analysis_only = "analysis" in signals and not factual
+                strong_continuation = bool(re.match(
+                    r"^(?:this|these|such|that|the same)\b", text, re.I))
+                continuation = strong_continuation or ((not factual) and (
+                    bool(CONTINUATION.match(text))
+                    or (previous_cited and not any(name in signals for name in ("fact", "name")))))
+                outcome = ("possible_analysis" if analysis_only else
+                           "possible_continuation" if continuation else "uncited")
             emitted += 1
             candidates.append({
                 "paragraph_id": paragraph["id"],
@@ -347,13 +351,16 @@ def clause_uncited(paragraphs, citations, limit=None):
                 "end": end,
                 "text": text,
                 "signals": signals,
-                "mixed": bool("analysis" in signals and factual),
+                "mixed": bool("analysis" in signals and any(
+                    name in signals for name in ("fact", "name", "claim", "quote"))),
                 "outcome": outcome,
-                "citation_ids": [citation["id"] for hit in covered[index]
-                                 for citation in hit],
+                "citation_ids": [citation["id"] for citation in scope_citations],
+                "scope_id": scope["scope_id"],
+                "attribution_unit": scope.get("attribution_unit", ""),
+                "coverage": scope["coverage"],
+                "direction": scope.get("direction", "unresolved"),
             })
     return candidates
-
 
 def build(path, paper_id):
     raw, kind = blocks_for(path)

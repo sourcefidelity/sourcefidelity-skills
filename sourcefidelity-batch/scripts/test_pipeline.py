@@ -9984,6 +9984,29 @@ class ClauseUncitedTests(unittest.TestCase):
         self.assertFalse([row for row in data["uncited_candidates"]
                           if row.get("outcome")])
 
+    def test_forward_continuation_carries_scope_metadata(self):
+        text = ("Smith (2020) found that uptake rose. This increase continued "
+                "through 2021 and reached 40% of households.")
+        start = text.index("(2020)")
+        rows = ec.clause_uncited([{"id": "P1", "text": text}],
+                                 [{"id": "C1", "paragraph_id": "P1",
+                                   "start": start, "end": start + 6}])
+        self.assertTrue(rows)
+        self.assertEqual(rows[0]["outcome"], "possible_continuation")
+        self.assertEqual(rows[0]["citation_ids"], ["C1"])
+        self.assertEqual(rows[0]["coverage"], "continuation")
+        self.assertEqual(rows[0]["direction"], "preceding_citation_to_u")
+
+    def test_independent_while_clause_is_not_covered_by_final_citation(self):
+        text = ("The film earned $100 million (A, 2020), while its sequel earned "
+                "$200 million worldwide in 2021.")
+        start = text.index("(A, 2020)")
+        rows = ec.clause_uncited([{"id": "P1", "text": text}],
+                                 [{"id": "C1", "paragraph_id": "P1",
+                                   "start": start, "end": start + 9}])
+        self.assertTrue(any(row["outcome"] == "uncited" for row in rows))
+        self.assertTrue(any("sequel" in row["text"] for row in rows))
+
 
 class ReferenceInventoryTests(unittest.TestCase):
     def test_reference_ids_spans_and_text_are_shared(self):
@@ -11211,6 +11234,37 @@ class ReferenceAcquisitionSummaryTests(unittest.TestCase):
         summary = core_summary_builder.build_summary(findings)
         self.assertEqual(summary["counts"]["A"], 1)
         self.assertNotIn("R8", summary["rendered"])
+
+
+
+class LinkAuditMigrationTests(unittest.TestCase):
+    """R184 wired into the existing link audit: chooser is not a dead link."""
+
+    def test_block_from_report_counts_chooser_as_record_only(self):
+        block = ls.block_from_report({"rows": [
+            {"link_class": "doi", "fetch": {"state": "record-only"}},
+            {"link_class": "full-text", "fetch": {"state": "dead"}},
+        ]})
+        self.assertEqual(block["record_only"], 1)
+        self.assertEqual(block["dead"], 1)
+
+    def test_fetch_state_marks_crossref_chooser_record_only(self):
+        fake = {"status": 200,
+                "final_url": "https://chooser.crossref.org/?doi=10.1234/x",
+                "redirects": [], "truncated": False, "limitation": "",
+                "content_type": "text/html", "body": b"<html>chooser</html>"}
+        patches = [mock.patch.object(ha.public_fetch, "fetch", return_value=fake)]
+        if ha.http_cache is not None:
+            patches.append(mock.patch.object(ha.http_cache, "cache_get", return_value=None))
+        for patch in patches:
+            patch.start()
+        try:
+            state = ha.fetch_state("https://doi.org/10.1234/x")
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
+        self.assertEqual(state["state"], "record-only")
+        self.assertIn("Crossref chooser", state["detail"])
 
 
 if __name__ == "__main__":

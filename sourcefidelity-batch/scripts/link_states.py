@@ -55,7 +55,9 @@ def block_from_report(report):
         elif state == "wrong-work":
             counts["wrong_work"] += 1
         elif state in ("full-text", "doi", "permanent"):
-            if fetch in ENVIRONMENT:
+            if fetch in ("record-only", "record_only"):
+                counts["record_only"] += 1
+            elif fetch in ENVIRONMENT:
                 counts["unreachable"] += 1
             elif fetch in ("blocked", "login-page"):
                 counts["blocked"] += 1
