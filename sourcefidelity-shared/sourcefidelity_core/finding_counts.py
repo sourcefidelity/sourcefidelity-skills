@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 
+from . import prior_claims
 from . import summary_builder
 
 CATEGORIES = ("A", "B", "HL")
@@ -79,7 +80,11 @@ def _items(findings):
 def issue_counts(findings):
     """Category -> IDs and issue-type counts, from records that carry an ID."""
     out = {category: {"ids": [], "issues": {}} for category in CATEGORIES}
+    dedup = prior_claims.uncited_annotations(findings)
     for item, categories, kind in _items(findings):
+        if kind == "uncited" and dedup.get(item["id"], {}).get("disposition") in (
+                "covered_by_prior_citation", "duplicate_of_prior_u"):
+            continue
         for category in categories:
             record = out[category]
             record["ids"].append(item["id"])

@@ -160,3 +160,104 @@ def disposition_map(ledger):
     """Map claim ids to dispositions for callers/inventory writers."""
     return {entry["claim_id"]: entry["disposition"]
             for entry in (ledger or {}).get("entries", [])}
+
+
+def _source_keys(item):
+    keys = list(item.get("source_keys") or [])
+    for source in item.get("sources") or []:
+        if isinstance(source, dict):
+            key = source.get("source_key") or source.get("r_id")
+            if key and key not in keys:
+                keys.append(str(key))
+    expected = str(item.get("expected_source") or "").strip()
+    if expected and expected.casefold() not in _GENERIC_SOURCES and expected not in keys:
+        keys.append(expected)
+    if item.get("apparent_source_r_id") and item["apparent_source_r_id"] not in keys:
+        keys.append(str(item["apparent_source_r_id"]))
+    return keys
+
+
+def claims_from_findings(findings):
+    """Convert final findings records into R193 claims (structured fields win)."""
+    claims = []
+    for occurrence in (findings or {}).get("occurrences", []) or []:
+        if not isinstance(occurrence, dict) or not occurrence.get("id"):
+            continue
+        claims.append({
+            "claim_id": occurrence["id"],
+            "kind": "cited",
+            "status": occurrence.get("judgment") or occurrence.get("status") or "",
+            "text": occurrence.get("statement") or occurrence.get("text") or "",
+            "entity": occurrence.get("entity", ""),
+            "predicate": occurrence.get("predicate", ""),
+            "value": occurrence.get("value", ""),
+            "date": occurrence.get("date", ""),
+            "polarity": occurrence.get("polarity", "positive"),
+            "source_keys": _source_keys(occurrence),
+            "locator": occurrence.get("locator") or occurrence.get("paragraph_id") or "",
+            "paragraph_id": occurrence.get("paragraph_id") or "",
+            "order": occurrence.get("order") if isinstance(occurrence.get("order"), int) else None,
+        })
+    for item in (findings or {}).get("uncited", []) or []:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        claims.append({
+            "claim_id": item["id"],
+            "kind": "uncited",
+            "text": item.get("statement") or item.get("text") or "",
+            "entity": item.get("entity", ""),
+            "predicate": item.get("predicate", ""),
+            "value": item.get("value", ""),
+            "date": item.get("date", ""),
+            "polarity": item.get("polarity", "positive"),
+            "source_keys": _source_keys(item),
+            "locator": item.get("locator") or item.get("paragraph_id") or "",
+            "paragraph_id": item.get("paragraph_id") or "",
+            "order": item.get("order") if isinstance(item.get("order"), int) else None,
+            "confidence": item.get("confidence", 1.0),
+        })
+    return claims
+
+
+def annotate_findings(findings):
+    """Return (annotated copy, ledger, counts) with U repeat dispositions.
+
+    Repeats remain in the U list; `deduplicated` marks entries that must not
+    add a second independent B count. Primary U items remain primary findings.
+    """
+    ledger = build_ledger(claims_from_findings(findings))
+    by_id = {entry["claim_id"]: entry for entry in ledger["entries"]}
+    annotated = {**(findings or {})}
+    uncited = []
+    for item in (findings or {}).get("uncited", []) or []:
+        if not isinstance(item, dict):
+            uncited.append(item)
+            continue
+        entry = by_id.get(item.get("id"), {})
+        row = dict(item)
+        disposition = entry.get("disposition", "primary_u" if entry else "")
+        row["prior_claim_disposition"] = disposition
+        row["prior_claim_primary"] = entry.get("primary_id", "")
+        row["prior_claim_reason"] = entry.get("reason", "")
+        row["prior_claim_deduplicated"] = disposition in (
+            "covered_by_prior_citation", "duplicate_of_prior_u")
+        if row["prior_claim_deduplicated"] and entry.get("primary_id"):
+            row["prior_claim_locator"] = next(
+                (loc for loc in (entry.get("locators") or []) if loc), "")
+        uncited.append(row)
+    annotated["uncited"] = uncited
+    primary_u = [row for row in uncited if isinstance(row, dict)
+                 and not row.get("prior_claim_deduplicated")]
+    return annotated, ledger, {
+        "uncited_entries": len(uncited),
+        "primary_uncited": len(primary_u),
+        "covered": len(ledger.get("covered", [])),
+        "duplicates": len(ledger.get("duplicates", [])),
+    }
+
+
+def uncited_annotations(findings):
+    """Map U id -> ledger metadata without copying the whole findings."""
+    _, ledger, _counts = annotate_findings(findings)
+    return {entry["claim_id"]: entry for entry in ledger.get("entries", [])
+            if entry.get("kind") == "uncited"}

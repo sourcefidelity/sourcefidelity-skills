@@ -11769,5 +11769,48 @@ class GroupedSummaryRenderTests(unittest.TestCase):
         self.assertEqual(summary["summary_groups"], findings["summary"]["groups"])
 
 
+
+class PriorClaimFindingsIntegrationTests(unittest.TestCase):
+    """R193 wired into finding counts and U rendering."""
+
+    def _findings(self):
+        base = {"entity": "film", "predicate": "earned", "value": "$100 million",
+                "date": "2020", "source_keys": ["A"], "type": "uncited claim"}
+        return {
+            "references": [], "occurrences": [], "works": [],
+            "uncited": [
+                {**base, "id": "U1", "locator": "P1",
+                 "statement": "The film earned $100 million."},
+                {**base, "id": "U2", "locator": "P2",
+                 "statement": "The film earned $100 million."},
+            ],
+            "summary": {},
+        }
+
+    def _paper(self):
+        return {"paper_id": "P1", "path": "p.docx",
+                "word_counts": {"total": 10, "text": 8, "references": 2}}
+
+    def test_duplicate_u_is_not_a_second_b_count(self):
+        counts = fc.issue_counts(self._findings())
+        self.assertEqual(counts["B"]["ids"], ["U1"])
+        self.assertEqual(fc.render_counts(self._findings())["B"], 1)
+
+    def test_review_keeps_repeat_visible_but_counts_primary_only(self):
+        findings = self._findings()
+        text = rr.render_md(self._paper(), findings, rr.counts(findings), {})
+        self.assertIn("Uncited substantive passages: 1.", text)
+        self.assertIn("uncited substantive passages 1.", text)
+        self.assertIn("Repeat of U1", text)
+        self.assertIn("U2", text)
+
+    def test_summary_records_primary_and_total_u_counts(self):
+        findings = self._findings()
+        summary = rr.render_summary(self._paper(), findings, rr.counts(findings),
+                                    {}, {}, "/tmp")
+        self.assertEqual(summary["uncited_passages"], 1)
+        self.assertEqual(summary["uncited_entries"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-shared"))
 from sourcefidelity_core import reading_gate as reading_gate_core  # noqa: E402
 from sourcefidelity_core import judgment_guard  # noqa: E402
 from sourcefidelity_core import summary_builder  # noqa: E402
+from sourcefidelity_core import prior_claims  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -353,6 +354,7 @@ def render_summary(*args, **kwargs):
 
 def render_md(paper, findings, occ_counts, registry, metrics=None):
     """The review document: scope block, summary, entries, bibliography, uncited."""
+    annotated, _prior_ledger, prior_counts = prior_claims.annotate_findings(findings)
     lines = [f"# Source-use review — {paper['paper_id']}", ""]
     lines.append(f"**Paper:** {findings.get('title', '')} (`{os.path.basename(paper['path'])}`)  ")
     lines.append(f"**Paper ID:** {paper['paper_id']}  ")
@@ -374,7 +376,7 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
                         if w.get("mention_type", "analyzed") != "passing"])
     lines.append(f"References: {len(findings.get('references', []))} entries. "
                  f"Works discussed: {active_works}.")
-    lines.append(f"Uncited substantive passages: {len(findings.get('uncited', []))}.")
+    lines.append(f"Uncited substantive passages: {prior_counts['primary_uncited']}.")
     if findings.get("abstract_attention"):
         lines.append(f"Abstract-only topical attention: {len(findings['abstract_attention'])}.")
     link_scope = hyperlink_scope_lines(summary)
@@ -412,7 +414,7 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
     lines.append(
         f"Counts: Category A {derived_counts['A']}; "
         f"Category B {derived_counts['B']}; "
-        f"uncited substantive passages {len(findings.get('uncited', []))}.")
+        f"uncited substantive passages {prior_counts['primary_uncited']}.")
     lines.append("")
 
     refs = findings.get("references", [])
@@ -535,10 +537,15 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
 
     lines.append("## 4. Uncited substantive passages and other attribution concerns")
     lines.append("")
-    for item in findings.get("uncited", []):
+    for item in annotated.get("uncited", []):
+        repeat = ""
+        if item.get("prior_claim_deduplicated"):
+            repeat = (f" Repeat of {item.get('prior_claim_primary', '')} "
+                      f"({item.get('prior_claim_disposition', '')}; locator {item.get('locator', '')}).")
         lines.append(f"- **{item['id']} — {item.get('locator', '')}.** \"{item.get('statement', '')}\" "
                      f"{item.get('source_status', '')} {item.get('search', '')} "
                      f"Category B ({item.get('type', 'uncited claim')})."
+                     + repeat
                      + (f" Screen: {item['screen_status']}." if item.get('screen_status') else "")
                      + (f" Cited-source candidate: {item['apparent_source_r_id']} ({item['cited_match_label']})."
                         if item.get('apparent_source_r_id') else ""))
@@ -605,6 +612,7 @@ def canonical_outcome(value):
 
 
 def _render_summary(paper, findings, occ_counts, registry, profile, root, metrics=None):
+    _annotated, _prior_ledger, prior_counts = prior_claims.annotate_findings(findings)
     refs = findings.get("references", [])
     by_key = {}
     cited_r = {rid for occ in findings.get("occurrences", [])
@@ -672,14 +680,16 @@ def _render_summary(paper, findings, occ_counts, registry, profile, root, metric
         "passing_mentions": len(findings.get("passing_mentions") or
                                  [w for w in findings.get("works", [])
                                   if w.get("mention_type") == "passing"]),
-        "uncited_passages": len(findings.get("uncited", [])),
+        "uncited_passages": prior_counts["primary_uncited"],
+        "uncited_entries": prior_counts["uncited_entries"],
         "category_a_findings": counts["A"],
         "finding_counts": counts,
         "summary_groups": (findings.get("summary") or {}).get("groups") or [],
         "derived_issue_counts": finding_counts.issue_counts(findings),
         "category_b": {
             "citation_findings": counts["B"],
-            "uncited_passages": len(findings.get("uncited", [])),
+            "uncited_passages": prior_counts["primary_uncited"],
+            "uncited_entries": prior_counts["uncited_entries"],
         },
         "abstract_attention": len(findings.get("abstract_attention", []) or []),
         "sources": list(by_key.values()),
