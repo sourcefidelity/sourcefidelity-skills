@@ -900,7 +900,13 @@ def main():
             fail("reading gate missing occurrence(s): " + ", ".join(missing))
     registry_early = load(os.path.join(root, "source_registry.json"), {}).get("works", {})
     findings, _nonexistence_changes = fabrication.propagate_nonexistence(findings, registry_early)
-    correspondence = reference_correspondence.audit(findings, inventory, task)
+    try:
+        import reference_audit
+        source_texts = reference_audit.source_texts_for(root, findings)
+    except Exception:  # noqa: BLE001 - optional full-text cross-link
+        source_texts = {}
+    correspondence = reference_correspondence.audit(findings, inventory, task,
+                                                    source_texts=source_texts)
     findings = reference_correspondence.apply_to_findings(findings, correspondence)
     findings = findings_schema.normalize_findings(findings)
     findings = uncited_claims.annotate_findings(findings)

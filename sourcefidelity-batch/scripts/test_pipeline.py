@@ -50,6 +50,7 @@ import confirm_nonexistence as cn  # noqa: E402
 import batch_paths as bp  # noqa: E402
 import bootstrap_inventory as bi  # noqa: E402
 import audit_source_binding as absb  # noqa: E402
+import reference_audit as refaudit  # noqa: E402
 import batch_status as bs  # noqa: E402
 import checkpoint as cp  # noqa: E402
 import batch_report as br  # noqa: E402
@@ -11980,6 +11981,19 @@ class ReferenceCorrespondenceTests(unittest.TestCase):
         report = core_reference_correspondence.audit(findings, inventory, task)
         self.assertEqual(report["counts"]["unresolved"], 1)
         self.assertEqual(report["counts"]["uncited_references"], 0)
+
+    def test_render_path_loads_full_text_for_crosslink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            extraction = root / "b.txt"
+            extraction.write_text("The film earned $100 million in 2020.", encoding="utf-8")
+            (root / "source_registry.json").write_text(json.dumps({"works": {
+                "b": {"extraction": str(extraction)}}}), encoding="utf-8")
+            findings = self._findings()
+            source_texts = refaudit.source_texts_for(str(root), findings)
+            self.assertIn("b", source_texts)
+            report = core_reference_correspondence.audit(findings, source_texts=source_texts)
+            self.assertEqual(report["crosslinks"][0]["r_id"], "R2")
 
     def test_full_text_crosslink_records_without_changing_counts(self):
         findings = self._findings()
