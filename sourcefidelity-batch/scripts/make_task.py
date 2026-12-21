@@ -37,6 +37,7 @@ from sourcefidelity_core.search_normalize import (  # noqa: E402
 )
 from sourcefidelity_core import source_index  # noqa: E402
 from sourcefidelity_core import window_cache  # noqa: E402
+from sourcefidelity_core import source_binding  # noqa: E402
 from sourcefidelity_core.citation_scope import build_scopes as build_citation_scopes  # noqa: E402
 from sourcefidelity_core.continuation import (  # noqa: E402
     apply_results as apply_continuation_results,
@@ -786,6 +787,32 @@ def clear_mismatched_extraction(source):
     return False
 
 
+def apply_equivalent_fallbacks(sources, registry):
+    """R138: attach a supplied equivalent extraction when the cited key is empty."""
+    missed = source_binding.audit_task({"sources": sources}, registry)
+    attached = []
+    for row in missed:
+        record = registry.get(row.get("candidate_key")) or {}
+        path = record.get("extraction") or record.get("open_text") or ""
+        source = sources.get(row.get("r_id")) or {}
+        if not path or not os.path.exists(path) or source.get("extraction") or source.get("open_text"):
+            continue
+        if record.get("extraction"):
+            source["extraction"] = path
+            source["extraction_sha256"] = file_sha256(path)
+        else:
+            source["open_text"] = path
+        source["fallback_source_key"] = row.get("candidate_key", "")
+        source["edition_relation"] = row.get("edition_relation", "")
+        source["identity_status"] = "supplied_equivalent_copy"
+        if row.get("edition_relation") == "different_edition":
+            source["edition_caveat"] = ("supplied copy is a different edition; "
+                                        "evidence is qualified by edition")
+        attach_page_map_status(source)
+        attached.append(row.get("r_id"))
+    return attached
+
+
 def attach_page_map_status(source):
     """Record unreliable-page-map status from the extraction meta (R195)."""
     path = source.get("extraction") or ""
@@ -993,6 +1020,7 @@ def main():
         attach_page_map_status(source)
     attach_open_sources(root, sources)
     attach_web_sources(root, sources)
+    apply_equivalent_fallbacks(sources, registry)
     windows_by_c = {}
     window_status = {}
     cache = {}

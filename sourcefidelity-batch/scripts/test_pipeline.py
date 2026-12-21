@@ -13276,5 +13276,46 @@ class ContextProjectionTests(unittest.TestCase):
         self.assertEqual(code, 0)
 
 
+
+class EquivalentFallbackTests(unittest.TestCase):
+    """R138: an unresolved cited key uses a supplied equivalent extraction."""
+
+    def test_equivalent_extraction_is_attached_with_caveat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "equivalent.txt")
+            open(path, "w", encoding="utf-8").write("Equivalent text")
+            sources = {"R1": {
+                "source_key": "cited-key", "source_object_key": "cited-key",
+                "extraction": "", "url": "",
+                "identity": {"title": "A Work", "author": "Smith, J.", "year": "2020"}}}
+            registry = {
+                "cited-key": {"identity": {"title": "A Work", "author": "Smith, J.",
+                                           "year": "2020"}},
+                "supplied-key": {"identity": {"title": "A Work", "author": "Smith, J.",
+                                              "year": "2021"},
+                                 "extraction": path}}
+            attached = mt.apply_equivalent_fallbacks(sources, registry)
+            source = sources["R1"]
+        self.assertEqual(attached, ["R1"])
+        self.assertEqual(source["extraction"], path)
+        self.assertEqual(source["fallback_source_key"], "supplied-key")
+        self.assertEqual(source["edition_relation"], "different_edition")
+        self.assertIn("different edition", source["edition_caveat"])
+
+    def test_non_equivalent_work_is_not_attached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "other.txt")
+            open(path, "w", encoding="utf-8").write("Other text")
+            sources = {"R1": {
+                "source_key": "cited-key", "extraction": "", "url": "",
+                "identity": {"title": "A Work", "author": "Smith", "year": "2020"}}}
+            registry = {"supplied-key": {
+                "identity": {"title": "Different Work", "author": "Jones", "year": "2019"},
+                "extraction": path}}
+            attached = mt.apply_equivalent_fallbacks(sources, registry)
+        self.assertEqual(attached, [])
+        self.assertEqual(sources["R1"].get("extraction"), "")
+
+
 if __name__ == "__main__":
     unittest.main()
