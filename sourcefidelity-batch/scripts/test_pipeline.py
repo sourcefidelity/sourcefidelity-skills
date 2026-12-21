@@ -140,6 +140,7 @@ from sourcefidelity_core import web_candidates as core_web_candidates  # noqa: E
 from sourcefidelity_core import pdf_completeness as core_pdf_completeness  # noqa: E402
 from sourcefidelity_core import pdf_discovery as core_pdf_discovery  # noqa: E402
 from sourcefidelity_core import context_projection as core_context_projection  # noqa: E402
+from sourcefidelity_core import retrieval_fallbacks as core_retrieval_fallbacks  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13315,6 +13316,44 @@ class EquivalentFallbackTests(unittest.TestCase):
             attached = mt.apply_equivalent_fallbacks(sources, registry)
         self.assertEqual(attached, [])
         self.assertEqual(sources["R1"].get("extraction"), "")
+
+
+
+class RetrievalFallbackTests(unittest.TestCase):
+    """R143: AMP/print/mobile alternates and embedded API URLs."""
+
+    def test_alternate_urls_are_discovered_and_bounded(self):
+        html = ('<html><head><link rel="amphtml" href="/article/amp">'
+                '<link rel="alternate" media="print" href="/article/print">'
+                '<script>{"ampUrl":"https://news.example/amp/story"}</script></head></html>')
+        urls = core_retrieval_fallbacks.alternate_urls(
+            "https://news.example/article/story", html)
+        self.assertIn("https://news.example/article/amp", urls)
+        self.assertIn("https://news.example/article/print", urls)
+        self.assertIn("https://news.example/amp/story", urls)
+        self.assertLessEqual(len(urls), 6)
+        self.assertEqual(core_retrieval_fallbacks.embedded_data_urls(
+            '{"newsroomApi":"https://api.example/news"}', "https://news.example/"),
+            ["https://api.example/news"])
+
+    def test_blocked_direct_fetch_uses_alternate_url(self):
+        import fetch_web_sources as fws
+        short = {"status": 200, "body": b"<html><body>Shell only.</body></html>",
+                 "content_type": "text/html", "final_url": "https://news.example/story",
+                 "limitation": "", "truncated": False, "redirects": []}
+        full = {"status": 200, "body": ("<html><body>" + "Full article evidence " * 40 + "</body></html>").encode(),
+                "content_type": "text/html", "final_url": "https://news.example/story?print=1",
+                "limitation": "", "truncated": False, "redirects": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(fws.safe_fetch, "fetch", side_effect=[short, full]), \
+                    mock.patch.object(fws, "web_cache") as cache:
+                cache.text_for.return_value = ("", {})
+                stats = fws.fetch_urls(tmp, {"https://news.example/story": "R1"},
+                                       allow_wayback=False)
+                stored = cache.store.call_args[0][2]
+        self.assertEqual(stats.get("fallback_retrieved"), 1)
+        self.assertEqual(stored["fallback_url"], "https://news.example/story?print=1")
+        self.assertEqual(stored["fallback_route"], "alternate_url")
 
 
 if __name__ == "__main__":

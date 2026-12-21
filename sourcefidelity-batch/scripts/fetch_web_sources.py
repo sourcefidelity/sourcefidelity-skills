@@ -28,6 +28,7 @@ import resolve_dois  # noqa: E402
 import prepare_html  # noqa: E402
 from sourcefidelity_core import wayback  # noqa: E402
 from sourcefidelity_core import pdf_discovery  # noqa: E402
+from sourcefidelity_core import retrieval_fallbacks  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -171,6 +172,17 @@ def fetch_urls(root, urls, limit=0, allow_wayback=True):
                     converted["archived_copy"] = snapshot
                     result = converted
                     fetched["archived"] = fetched.get("archived", 0) + 1
+        if not result.get("text") or result.get("classification") != "full_text":
+            raw_html = _decoded_body(raw).decode("utf-8", "replace") if "raw" in locals() else ""
+            for fallback_url in retrieval_fallbacks.alternate_urls(url, raw_html)[:3]:
+                converted = html_result(pdf_result(safe_fetch.fetch(
+                    fallback_url, include_body=True, max_bytes=5_000_000), root))
+                if converted.get("text"):
+                    converted["fallback_url"] = fallback_url
+                    converted["fallback_route"] = "alternate_url"
+                    result = converted
+                    fetched["fallback_retrieved"] = fetched.get("fallback_retrieved", 0) + 1
+                    break
         web_cache.store(root, url, result)
         fetched["fetched"] += 1
         if result.get("limitation") or not result.get("text"):
