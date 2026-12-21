@@ -138,6 +138,7 @@ from sourcefidelity_core import course_urls as core_course_urls  # noqa: E402
 from sourcefidelity_core import web_candidates as core_web_candidates  # noqa: E402
 from sourcefidelity_core import pdf_completeness as core_pdf_completeness  # noqa: E402
 from sourcefidelity_core import pdf_discovery as core_pdf_discovery  # noqa: E402
+from sourcefidelity_core import context_projection as core_context_projection  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13223,6 +13224,42 @@ class RetrievedSourceBudgetTests(unittest.TestCase):
                 result = urs.run(tmp, global_pdf_limit=2)
         self.assertEqual(result["changed"], 2)
         self.assertTrue(all(value == 1 for value in result["quotas"].values()))
+
+
+
+class ContextProjectionTests(unittest.TestCase):
+    """R199: old/large tool outputs are projected with at least 40% token cut."""
+
+    def test_large_tool_outputs_are_projected_and_ids_kept(self):
+        messages = [{"role": "user", "content": "Review this paper."}]
+        for index in range(8):
+            messages.append({"role": "assistant", "tool_call_id": f"call-{index}",
+                             "content": "calling tool"})
+            messages.append({"role": "tool", "tool_call_id": f"call-{index}",
+                             "content": ("source evidence passage " * 400) + str(index)})
+        projected, stats = core_context_projection.project_messages(messages)
+        self.assertEqual(len(projected), len(messages))
+        self.assertTrue(all(row.get("tool_call_id") for row in projected
+                            if row.get("role") == "tool"))
+        self.assertGreaterEqual(stats["reduction_tokens"], 0.40)
+        self.assertGreater(stats["projected"], 0)
+
+    def test_recent_tool_output_is_kept(self):
+        messages = [{"role": "tool", "tool_call_id": "c1", "content": "short"}]
+        projected, stats = core_context_projection.project_messages(messages, keep_recent=1)
+        self.assertEqual(projected[0]["content"], "short")
+        self.assertEqual(stats["projected"], 0)
+
+    def test_benchmark_cli_reports_reduction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "t.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"messages": [
+                    {"role": "assistant", "tool_call_id": "c1", "content": "x"},
+                    {"role": "tool", "tool_call_id": "c1", "content": "evidence " * 1000}]}, handle)
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = __import__("efficiency_benchmark").main(["--transcript", path])
+        self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":
