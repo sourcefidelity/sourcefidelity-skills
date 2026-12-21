@@ -40,6 +40,7 @@ import acquisition_list as al  # noqa: E402
 import audit_task_freshness as atf  # noqa: E402
 import audit_tasks as at  # noqa: E402
 import prefetch_web as pw  # noqa: E402
+import use_retrieved_sources as urs  # noqa: E402
 import resolve_web_references as rwr  # noqa: E402
 import normalize_retrieval_attempt as nra  # noqa: E402
 import route_claims as rc  # noqa: E402
@@ -13153,6 +13154,75 @@ class PdfDiscoveryTests(unittest.TestCase):
         self.assertEqual(stats.get("pdf_discovered"), 1)
         self.assertEqual(stored["pdf_url"], "https://x.test/article.pdf")
         self.assertIn("PDF full text evidence", stored["text"])
+
+
+
+class RetrievedSourceBudgetTests(unittest.TestCase):
+    """R146: fair PDF budget, skipped records, deadline and resume status."""
+
+    def _root(self, tmp, count=30, per_paper=1):
+        root = Path(tmp)
+        works = {}
+        pdf = root / "doc.pdf"
+        pdf.write_bytes(b"%PDF-1.4")
+        for number in range(1, count + 1):
+            paper = f"P{number}"
+            (root / paper).mkdir()
+            work = root / "_work" / paper
+            work.mkdir(parents=True)
+            rows = []
+            refs = []
+            occ = []
+            for index in range(per_paper):
+                rid = f"R{index + 1}"
+                key = f"{paper}-k{index + 1}"
+                refs.append({"id": rid, "source_key": key, "verbatim": "Work"})
+                occ.append({"id": f"C{index + 1}", "judgment": "Not Judged",
+                            "cited_r_ids": [rid]})
+                rows.append({"id": f"H{index + 1}", "reference_id": rid,
+                             "url": f"https://x.test/{key}.pdf",
+                             "fetch": {"state": "ok", "detail": "application/pdf",
+                                       "saved": str(pdf)}})
+                works[key] = {"identity": {"title": "Work"}, "extraction": ""}
+            (work / "hyperlinks.json").write_text(json.dumps({"rows": rows}), encoding="utf-8")
+            (root / paper / "findings.json").write_text(json.dumps({
+                "references": refs, "occurrences": occ}), encoding="utf-8")
+        (root / "source_registry.json").write_text(json.dumps({"works": works}), encoding="utf-8")
+        return root, pdf
+
+    def test_global_cap_is_fair_and_records_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, pdf = self._root(tmp, count=30)
+            def fake_extract(path, key, root_dir, **kwargs):
+                out = os.path.join(tmp, "_sources", key)
+                os.makedirs(out, exist_ok=True)
+                text = os.path.join(out, "text.txt")
+                open(text, "w", encoding="utf-8").write("text")
+                return {"extraction": text, "text_sha256": key, "pages_sha256": key}
+            with mock.patch.object(urs, "extract_pdf", side_effect=fake_extract):
+                result = urs.run(tmp, global_pdf_limit=5)
+            index = json.loads((root / "_work" / "retrieved-sources.json").read_text(encoding="utf-8"))
+            pending = [row for row in index["sources"] if row.get("route") == "pdf_budget_skipped"]
+            status_pending = urs.status(tmp)["pending"]
+        self.assertEqual(result["changed"], 5)
+        self.assertEqual(result["pdf_budget_skipped"], 25)
+        self.assertEqual(len(pending), 25)
+        self.assertEqual(len({row["paper"] for row in pending}), 25)
+        self.assertEqual(status_pending, 25)
+
+    def test_one_paper_does_not_starve_other_papers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, pdf = self._root(tmp, count=2, per_paper=2)
+            def fake_extract(path, key, root_dir, **kwargs):
+                out = os.path.join(tmp, "_sources", key)
+                os.makedirs(out, exist_ok=True)
+                text = os.path.join(out, "text.txt")
+                open(text, "w", encoding="utf-8").write("text")
+                return {"extraction": text, "text_sha256": key, "pages_sha256": key}
+            with mock.patch.object(urs, "extract_pdf", side_effect=fake_extract):
+                result = urs.run(tmp, global_pdf_limit=2)
+        self.assertEqual(result["changed"], 2)
+        self.assertTrue(all(value == 1 for value in result["quotas"].values()))
 
 
 if __name__ == "__main__":

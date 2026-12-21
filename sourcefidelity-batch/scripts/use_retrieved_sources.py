@@ -242,14 +242,61 @@ def recover_html(page_path, url, allow_wayback=True):
     return text, route
 
 
+def _pdf_demand(root, keys):
+    """Count link PDF rows per paper for round-robin budget allocation."""
+    demand = {}
+    for folder in papers(root, keys):
+        paper = folder.name
+        work = Path(batch_paths.artifact(os.path.join(root, "_work"), paper))
+        findings = load(folder / "findings.json")
+        refs = {ref.get("id"): ref.get("source_key")
+                for ref in (findings.get("references") or [])}
+        hyperlinks = load(work / "hyperlinks.json")
+        count = 0
+        for row in hyperlinks.get("rows") or []:
+            fetch = row.get("fetch") or {}
+            detail = str(fetch.get("detail") or "")
+            url = row.get("url") or ""
+            if "application/pdf" in detail or url.lower().endswith(".pdf"):
+                if refs.get(row.get("reference_id") or row.get("id")):
+                    count += 1
+        demand[paper] = count
+    return demand
+
+
+def _allocate_quotas(demand, pdf_limit, global_pdf_limit):
+    quotas = {paper: min(pdf_limit, count) for paper, count in demand.items()}
+    if global_pdf_limit and global_pdf_limit > 0:
+        remaining = global_pdf_limit
+        quotas = {paper: 0 for paper in demand}
+        while remaining > 0:
+            progressed = False
+            for paper, count in demand.items():
+                if remaining <= 0:
+                    break
+                if quotas[paper] < min(count, pdf_limit):
+                    quotas[paper] += 1
+                    remaining -= 1
+                    progressed = True
+            if not progressed:
+                break
+    return quotas
+
+
 def run(root, keys=(), refresh=False, refetch=True, allow_wayback=True,
-        pdf_limit=8, wayback_limit=3, global_pdf_limit=24):
+        pdf_limit=8, wayback_limit=3, global_pdf_limit=0, deadline_seconds=0,
+        resume=False):
     registry = load(registry_path(root))
     works = registry.get("works") or {}
     index_path = os.path.join(root, "_work", "retrieved-sources.json")
     index = {row["key"]: row for row in load(index_path, {}).get("sources", [])}
     changed = []
     global_pdfs = 0
+    started = time.monotonic()
+    demand = _pdf_demand(root, keys)
+    quotas = _allocate_quotas(demand, pdf_limit, global_pdf_limit)
+    skipped_pdf = 0
+    deadline_reached = False
     for folder in papers(root, keys):
         paper = folder.name
         work = Path(batch_paths.artifact(os.path.join(root, "_work"), paper))
@@ -268,7 +315,7 @@ def run(root, keys=(), refresh=False, refetch=True, allow_wayback=True,
         pdfs_done = 0
         wayback_done = 0
         for row in hyperlinks.get("rows") or []:
-            key = refs.get(row.get("id")) or ""
+            key = refs.get(row.get("reference_id") or row.get("id")) or ""
             if not key or (nj_keys and key not in nj_keys):
                 continue
             record = works.get(key) or {}
@@ -281,7 +328,18 @@ def run(root, keys=(), refresh=False, refetch=True, allow_wayback=True,
             state = fetch.get("state")
             is_pdf = "application/pdf" in detail or url.lower().endswith(".pdf")
             if is_pdf:
-                if pdfs_done >= pdf_limit or global_pdfs >= global_pdf_limit:
+                if deadline_seconds and time.monotonic() - started >= deadline_seconds:
+                    deadline_reached = True
+                    index[key] = {"key": key, "paper": paper, "route": "pdf_budget_skipped",
+                                  "url": url, "reason": "deadline"}
+                    skipped_pdf += 1
+                    continue
+                paper_quota = quotas.get(paper, pdf_limit)
+                if pdfs_done >= min(pdf_limit, paper_quota):
+                    index[key] = {"key": key, "paper": paper, "route": "pdf_budget_skipped",
+                                  "url": url,
+                                  "reason": "global_pdf_limit" if global_pdf_limit else "pdf_limit"}
+                    skipped_pdf += 1
                     continue
                 body_path = saved if saved and os.path.exists(saved) else ""
                 if not body_path and refetch and state == "ok":
@@ -352,7 +410,8 @@ def run(root, keys=(), refresh=False, refetch=True, allow_wayback=True,
     write_json(index_path, {"sources": list(index.values()),
                             "updated": len(changed)})
     return {"changed": len(changed), "keys": sorted(set(changed)),
-            "index": index_path}
+            "index": index_path, "pdf_budget_skipped": skipped_pdf,
+            "deadline_reached": deadline_reached, "quotas": quotas}
 
 
 def status(root):
@@ -362,7 +421,9 @@ def status(root):
     for row in rows:
         counts[row.get("route", "?")] = counts.get(row.get("route", "?"), 0) + 1
     return {"sources": len(rows), "by_route": counts,
-            "with_text": sum(1 for row in rows if row.get("extraction"))}
+            "with_text": sum(1 for row in rows if row.get("extraction")),
+            "pending": sum(1 for row in rows
+                           if row.get("route") == "pdf_budget_skipped")}
 
 
 def main(argv=None):
@@ -375,7 +436,9 @@ def main(argv=None):
     parser.add_argument("--no-wayback", action="store_true")
     parser.add_argument("--pdf-limit", type=int, default=8)
     parser.add_argument("--wayback-limit", type=int, default=3)
-    parser.add_argument("--global-pdf-limit", type=int, default=24)
+    parser.add_argument("--global-pdf-limit", type=int, default=0)
+    parser.add_argument("--deadline-seconds", type=int, default=0)
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.batch)
     keys = [key.strip() for key in args.papers.split(",") if key.strip()]
@@ -387,7 +450,9 @@ def main(argv=None):
                      allow_wayback=not args.no_wayback,
                      pdf_limit=args.pdf_limit,
                      wayback_limit=args.wayback_limit,
-                     global_pdf_limit=args.global_pdf_limit)
+                     global_pdf_limit=args.global_pdf_limit,
+                     deadline_seconds=args.deadline_seconds,
+                     resume=args.resume)
     print(json.dumps(result, ensure_ascii=False, indent=1))
     return 0
 
