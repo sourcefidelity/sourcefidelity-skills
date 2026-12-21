@@ -136,6 +136,7 @@ from sourcefidelity_core import source_binding as core_source_binding  # noqa: E
 from sourcefidelity_core import course_urls as core_course_urls  # noqa: E402
 from sourcefidelity_core import web_candidates as core_web_candidates  # noqa: E402
 from sourcefidelity_core import pdf_completeness as core_pdf_completeness  # noqa: E402
+from sourcefidelity_core import pdf_discovery as core_pdf_discovery  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13107,6 +13108,51 @@ class PdfCompletenessTests(unittest.TestCase):
             result = core_pdf_completeness.audit(tmp)
         self.assertEqual(result["status"], "incomplete")
         self.assertTrue(result["gaps"])
+
+
+
+class PdfDiscoveryTests(unittest.TestCase):
+    """R147: discover PDFs from HTML landing pages."""
+
+    def test_metadata_and_embedded_pdf_links_are_discovered(self):
+        html = ('<html><head><meta name="citation_pdf_url" '
+                'content="/articles/42/full.pdf"></head><body>'
+                '<a href="downloads/paper.pdf">PDF</a>'
+                '<script>{"pdfUrl": "files/embedded.pdf"}</script>'
+                '<a href="/about">About</a></body></html>')
+        links = core_pdf_discovery.discover_pdf_links(html, "https://journal.example/article/42")
+        self.assertIn("https://journal.example/articles/42/full.pdf", links)
+        self.assertIn("https://journal.example/article/downloads/paper.pdf", links)
+        self.assertIn("https://journal.example/article/files/embedded.pdf", links)
+        self.assertNotIn("https://journal.example/about", links)
+
+    def test_landing_page_pdf_is_fetched_when_html_is_not_enough(self):
+        import fetch_web_sources as fws
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            landing = {"status": 200, "body": b'<html><head><meta name="citation_pdf_url" content="https://x.test/article.pdf"></head><body>Short landing.</body></html>',
+                       "content_type": "text/html", "final_url": "https://x.test/article",
+                       "limitation": "", "truncated": False, "redirects": []}
+            pdf = {"status": 200, "body": b"%PDF-1.4 fake", "content_type": "application/pdf",
+                   "final_url": "https://x.test/article.pdf", "limitation": "",
+                   "truncated": False, "redirects": []}
+            original = fws.pdf_result
+
+            def fake_pdf(result, root_dir):
+                if (result.get("body") or b"").startswith(b"%PDF"):
+                    return {**result, "text": "PDF full text evidence " * 20,
+                            "classification": "full_text"}
+                return original(result, root_dir)
+
+            with mock.patch.object(fws.safe_fetch, "fetch", side_effect=[landing, pdf]), \
+                    mock.patch.object(fws, "pdf_result", side_effect=fake_pdf), \
+                    mock.patch.object(fws, "web_cache") as cache:
+                cache.text_for.return_value = ("", {})
+                stats = fws.fetch_urls(str(root), {"https://x.test/article": "R1"})
+                stored = cache.store.call_args[0][2]
+        self.assertEqual(stats.get("pdf_discovered"), 1)
+        self.assertEqual(stored["pdf_url"], "https://x.test/article.pdf")
+        self.assertIn("PDF full text evidence", stored["text"])
 
 
 if __name__ == "__main__":

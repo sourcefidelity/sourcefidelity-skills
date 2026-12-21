@@ -27,6 +27,7 @@ import web_cache  # noqa: E402
 import resolve_dois  # noqa: E402
 import prepare_html  # noqa: E402
 from sourcefidelity_core import wayback  # noqa: E402
+from sourcefidelity_core import pdf_discovery  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -147,8 +148,20 @@ def fetch_urls(root, urls, limit=0, allow_wayback=True):
         if text:
             fetched["cached"] += 1
             continue
-        result = html_result(pdf_result(safe_fetch.fetch(url, include_body=True,
-                                                          max_bytes=5_000_000), root))
+        raw = safe_fetch.fetch(url, include_body=True, max_bytes=5_000_000)
+        result = html_result(pdf_result(raw, root))
+        if "html" in str(result.get("content_type") or "").lower():
+            raw_html = _decoded_body(raw).decode("utf-8", "replace")
+            for pdf_url in pdf_discovery.discover_pdf_links(raw_html,
+                                                            result.get("final_url") or url)[:2]:
+                pdf_attempt = pdf_result(safe_fetch.fetch(pdf_url, include_body=True,
+                                                           max_bytes=20_000_000), root)
+                if pdf_attempt.get("text"):
+                    pdf_attempt["pdf_discovered_from"] = url
+                    pdf_attempt["pdf_url"] = pdf_url
+                    result = pdf_attempt
+                    fetched["pdf_discovered"] = fetched.get("pdf_discovered", 0) + 1
+                    break
         if allow_wayback and (not result.get("text") or result.get("limitation")):
             archived = _archived_result(url)
             if archived is not None:
