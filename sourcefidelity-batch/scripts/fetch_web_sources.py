@@ -183,6 +183,23 @@ def fetch_urls(root, urls, limit=0, allow_wayback=True):
                     result = converted
                     fetched["fallback_retrieved"] = fetched.get("fallback_retrieved", 0) + 1
                     break
+        if (not result.get("text") or result.get("classification") != "full_text") and "raw" in locals():
+            raw_html = _decoded_body(raw).decode("utf-8", "replace")
+            for api_url in retrieval_fallbacks.embedded_data_urls(raw_html, url)[:1]:
+                api_response = safe_fetch.fetch(api_url, include_body=True, max_bytes=5_000_000)
+                try:
+                    payload = json.loads(_decoded_body(api_response).decode("utf-8", "replace"))
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                text = retrieval_fallbacks.json_text(payload)
+                if text:
+                    result = dict(api_response)
+                    result.update({"text": text, "classification": "full_text",
+                                   "fallback_url": api_url,
+                                   "fallback_route": "embedded_api",
+                                   "bytes": len(text.encode("utf-8")), "limitation": ""})
+                    fetched["fallback_retrieved"] = fetched.get("fallback_retrieved", 0) + 1
+                    break
         web_cache.store(root, url, result)
         fetched["fetched"] += 1
         if result.get("limitation") or not result.get("text"):

@@ -55,3 +55,27 @@ def embedded_data_urls(html_text, base_url=""):
         if candidate.startswith(("http://", "https://")) and candidate not in found:
             found.append(candidate)
     return found[:3]
+
+
+def json_text(payload):
+    """Flatten string values from a newsroom/API JSON payload into evidence text."""
+    values = []
+    def walk(value):
+        if isinstance(value, str):
+            text = value.strip()
+            if len(text) >= 20:
+                values.append(text)
+        elif isinstance(value, dict):
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(payload)
+    seen = set()
+    parts = []
+    for value in values:
+        if value not in seen:
+            seen.add(value)
+            parts.append(value)
+    return "\n".join(parts)

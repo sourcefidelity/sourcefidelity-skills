@@ -13336,6 +13336,26 @@ class RetrievalFallbackTests(unittest.TestCase):
             '{"newsroomApi":"https://api.example/news"}', "https://news.example/"),
             ["https://api.example/news"])
 
+    def test_embedded_newsroom_api_is_used_when_alternates_fail(self):
+        import fetch_web_sources as fws
+        shell = {"status": 200, "body": b'<html><body>Shell<script>{"newsroomApi":"https://api.example/news"}</script></body></html>',
+                 "content_type": "text/html", "final_url": "https://news.example/story",
+                 "limitation": "", "truncated": False, "redirects": []}
+        api = {"status": 200, "body": json.dumps({"articles": [{"body": "Full newsroom evidence " * 30}]}).encode(),
+               "content_type": "application/json", "final_url": "https://api.example/news",
+               "limitation": "", "truncated": False, "redirects": []}
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(fws.safe_fetch, "fetch", side_effect=[shell, api]), \
+                    mock.patch.object(core_retrieval_fallbacks, "alternate_urls", return_value=[]), \
+                    mock.patch.object(fws, "web_cache") as cache:
+                cache.text_for.return_value = ("", {})
+                stats = fws.fetch_urls(tmp, {"https://news.example/story": "R1"},
+                                       allow_wayback=False)
+                stored = cache.store.call_args[0][2]
+        self.assertEqual(stats.get("fallback_retrieved"), 1)
+        self.assertEqual(stored["fallback_route"], "embedded_api")
+        self.assertIn("Full newsroom evidence", stored["text"])
+
     def test_blocked_direct_fetch_uses_alternate_url(self):
         import fetch_web_sources as fws
         short = {"status": 200, "body": b"<html><body>Shell only.</body></html>",
