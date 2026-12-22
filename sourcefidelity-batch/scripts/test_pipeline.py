@@ -145,6 +145,7 @@ from sourcefidelity_core import recency_rules as core_recency_rules  # noqa: E40
 from sourcefidelity_core import metadata_omissions as core_metadata_omissions  # noqa: E402
 from sourcefidelity_core import citation_census as core_citation_census  # noqa: E402
 from sourcefidelity_core import reading_gate as core_reading_gate  # noqa: E402
+from sourcefidelity_core import identity_hygiene as core_identity_hygiene  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13558,6 +13559,42 @@ class SecondaryCitationTests(unittest.TestCase):
                                 "while activists warn that the change harms local news.")
         result = core_reading_gate.check_reported_viewpoint(occurrence, sources)
         self.assertEqual(result["state"], "finding")
+
+
+
+class IdentityHygieneTests(unittest.TestCase):
+    """P2.7: ISBN checksum, arXiv cleanup/routing and provider consensus."""
+
+    def test_isbn_checksums(self):
+        self.assertTrue(core_identity_hygiene.valid_isbn("978-0-306-40615-7"))
+        self.assertTrue(core_identity_hygiene.valid_isbn("0-306-40615-2"))
+        self.assertFalse(core_identity_hygiene.valid_isbn("978-0-306-40615-8"))
+        self.assertFalse(core_identity_hygiene.valid_isbn("1234567890"))
+
+    def test_arxiv_identifier_is_removed_from_title_and_routed(self):
+        parsed = rd.parse_reference(
+            "Vaswani, A. (2017). Attention is all you need. arXiv:1706.03762")
+        self.assertEqual(parsed["title"], "Attention is all you need")
+        self.assertEqual(parsed["arxiv"], "1706.03762")
+        self.assertEqual(parsed["provider_route"], "datacite")
+        self.assertEqual(core_identity_hygiene.provider_route("10.1234/abc"), "crossref")
+
+    def test_invalid_isbn_is_rejected(self):
+        parsed = rd.parse_reference(
+            "Doe, J. (2020). A book. Publisher. 978-0-306-40615-8")
+        self.assertEqual(parsed["isbn"], "")
+        self.assertEqual(parsed["isbn_invalid"], "978-0-306-40615-8")
+
+    def test_provider_records_agree_or_stay_distinct(self):
+        agree = core_identity_hygiene.consensus([
+            {"title": "A Work", "author": "Smith, J.", "year": "2020"},
+            {"title": "A Work", "author": "Smith, J.", "year": "2020"}])
+        distinct = core_identity_hygiene.consensus([
+            {"title": "A Work", "author": "Smith, J.", "year": "2020"},
+            {"title": "Another Work", "author": "Jones, A.", "year": "2021"}])
+        self.assertEqual(agree["status"], "agree")
+        self.assertEqual(distinct["status"], "distinct")
+        self.assertTrue(distinct["disagreements"])
 
 
 if __name__ == "__main__":

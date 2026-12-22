@@ -45,6 +45,7 @@ import page_map  # noqa: E402
 import provider_pacing  # noqa: E402
 import public_fetch  # noqa: E402
 import source_scope  # noqa: E402
+from sourcefidelity_core import identity_hygiene  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -165,10 +166,15 @@ def parse_reference(text):
     title = title.strip(" .;,")
     if not title:
         title = rest.split(". ")[0].strip(" .;,")
+    title = identity_hygiene.clean_title(title)
     isbn = ""
+    isbn_invalid = ""
     book = ISBN_RE.search(text)
     if book:
-        isbn = book.group(1)
+        if identity_hygiene.valid_isbn(book.group(1)):
+            isbn = book.group(1)
+        else:
+            isbn_invalid = book.group(1)
     surname = authors.split(",")[0].strip() if authors else ""
     tail = rest[len(title):] if rest.startswith(title) else rest
     tail_clean = DOI_RE.sub(" ", tail)
@@ -193,8 +199,12 @@ def parse_reference(text):
     match = re.search(r"^(.*?),\s*[A-Za-z]?\d", tail_clean)
     if match:
         container = match.group(1).strip(" .,;")
+    arxiv = identity_hygiene.arxiv_id(text)
     return {"entry": text, "authors": authors, "surname": surname, "year": year,
-            "title": title, "doi": doi, "isbn": isbn, "container": container,
+            "title": title, "doi": doi, "isbn": isbn, "isbn_invalid": isbn_invalid,
+            "arxiv": arxiv,
+            "provider_route": identity_hygiene.provider_route(text),
+            "container": container,
             "volume": volume, "issue": issue, "pages": pages, "edition": edition,
             "publisher": publisher}
 
