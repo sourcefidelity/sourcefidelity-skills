@@ -13950,5 +13950,31 @@ class EfficiencyMetricsTests(unittest.TestCase):
         self.assertTrue(bad["failed"])
 
 
+
+class BenchmarkCompareCliTests(unittest.TestCase):
+    """R198: reproducible matched table from supplied metric files."""
+
+    def test_cli_reports_matched_table_and_adoption(self):
+        import benchmark_compare as bc
+        with tempfile.TemporaryDirectory() as tmp:
+            rows = {
+                "app": {"paper_id": "P1", "model": "m", "pricing": "p", "cache_state": "cold",
+                        "prompt_tokens": 1000, "completion_tokens": 100, "cost_usd": 0.01,
+                        "wall_seconds": 60, "max_request_tokens": 500, "model_calls": 2},
+            }
+            rows["skill_direct"] = dict(rows["app"])
+            rows["skill_bounded"] = dict(rows["app"])
+            paths = {}
+            for name, value in rows.items():
+                paths[name] = os.path.join(tmp, name + ".json")
+                with open(paths[name], "w", encoding="utf-8") as handle:
+                    json.dump(value, handle)
+            report = bc.run(paths["app"], paths["skill_direct"], paths["skill_bounded"])
+        self.assertTrue(report["valid"])
+        self.assertEqual(report["rows"]["app"]["prompt_tokens"], 1000)
+        self.assertIn("adoption", report)
+        self.assertEqual(report["adoption"]["mode"], "opt_in")
+
+
 if __name__ == "__main__":
     unittest.main()
