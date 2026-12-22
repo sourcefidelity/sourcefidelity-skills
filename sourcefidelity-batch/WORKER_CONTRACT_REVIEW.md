@@ -177,3 +177,13 @@ Classify a statement before assigning support:
 Never turn one contributing source into "all three studies". Leave an
 aggregate range unresolved when the member count or wording cannot be tied to
 the contributing sources.
+
+
+## Wider search before a negative verdict
+
+When a full-text source is available and the first bounded selection would give a
+negative result, check unused reserve passages once before settling the
+negative. Record `wider_search_status`, `wider_search_extra_calls`,
+`wider_search_passages` and any `wider_search_evidence`. If no unused passages
+remain, keep the negative without a second call and record the limitation. The
+extra call is measured, not assumed free.

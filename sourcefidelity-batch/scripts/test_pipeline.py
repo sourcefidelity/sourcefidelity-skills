@@ -152,6 +152,7 @@ from sourcefidelity_core import source_validator as core_source_validator  # noq
 from sourcefidelity_core import human_confirmation as core_human_confirmation  # noqa: E402
 from sourcefidelity_core import pdf_layout_audit as core_pdf_layout_audit  # noqa: E402
 from sourcefidelity_core import aggregate_claims as core_aggregate_claims  # noqa: E402
+from sourcefidelity_core import reserve_search as core_reserve_search  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13823,6 +13824,43 @@ class AggregateClaimTests(unittest.TestCase):
             "Smith (2020) reports that ownership shapes coverage.", ["R1"])
         self.assertEqual(result["attribution"], "source_claim")
         self.assertEqual(result["support"], "source_support")
+
+
+
+class ReserveSearchTests(unittest.TestCase):
+    """P3.1: unused passages get one wider look before a negative verdict."""
+
+    def test_first_selection_missed_support_flips(self):
+        full = ("Intro paragraph without the fact.\n\n"
+                "The film earned $100 million at the box office in 2020.\n\n"
+                "Other closing paragraph.")
+        selected = ["Intro paragraph without the fact."]
+        def verifier(claim, passage):
+            return {"judgment": "Supports"} if "$100 million" in passage["text"] else None
+        result = core_reserve_search.wider_search(
+            "The film earned $100 million.", full, selected, verifier)
+        self.assertEqual(result["wider_search_status"], "flipped_support")
+        self.assertEqual(result["wider_search_extra_calls"], 1)
+        self.assertTrue(result["wider_search_evidence"])
+
+    def test_fully_read_source_keeps_negative_without_second_call(self):
+        full = "The film was discussed at length in this short source."
+        result = core_reserve_search.wider_search(
+            "The film earned $100 million.", full, [full],
+            lambda claim, passage: {"judgment": "Supports"})
+        self.assertFalse(result["wider_search_required"])
+        self.assertEqual(result["wider_search_extra_calls"], 0)
+        self.assertEqual(result["wider_search_status"], "not_needed")
+
+    def test_unused_passages_without_support_keep_negative(self):
+        full = ("First paragraph.\n\nSecond paragraph mentions the film only.\n\n"
+                "Third paragraph mentions the box office trend without the number.")
+        selected = ["First paragraph."]
+        result = core_reserve_search.wider_search(
+            "The film earned $100 million.", full, selected,
+            lambda claim, passage: None)
+        self.assertEqual(result["wider_search_status"], "negative_after_wider_search")
+        self.assertEqual(result["wider_search_extra_calls"], 1)
 
 
 if __name__ == "__main__":
