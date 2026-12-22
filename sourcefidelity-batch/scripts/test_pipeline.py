@@ -151,6 +151,7 @@ from sourcefidelity_core import pdf_reference_layout as core_pdf_reference_layou
 from sourcefidelity_core import source_validator as core_source_validator  # noqa: E402
 from sourcefidelity_core import human_confirmation as core_human_confirmation  # noqa: E402
 from sourcefidelity_core import pdf_layout_audit as core_pdf_layout_audit  # noqa: E402
+from sourcefidelity_core import aggregate_claims as core_aggregate_claims  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13791,6 +13792,37 @@ class PdfLayoutAuditTests(unittest.TestCase):
             [{"pdf_page": 1, "width": 100, "height": 80, "lines": lines}])
         self.assertEqual(result["pages"][0]["logical_pages"], [12, 13])
         self.assertTrue(result["pages"][0]["mapping_available"])
+
+
+
+class AggregateClaimTests(unittest.TestCase):
+    """P3.2: member-only support, aggregate ranges and student commentary."""
+
+    def test_one_contributing_source_for_all_three_is_member_only(self):
+        result = core_aggregate_claims.evaluate(
+            "All three studies show that ownership shapes coverage.", ["R1"])
+        self.assertEqual(result["attribution"], "aggregate")
+        self.assertEqual(result["support"], "member_only_support")
+        self.assertTrue(result["unresolved_ranges"])
+        self.assertEqual(result["unresolved_ranges"][0]["required"], 3)
+
+    def test_three_contributing_sources_still_member_only(self):
+        result = core_aggregate_claims.evaluate(
+            "Both studies report the same effect.", ["R1", "R2"])
+        self.assertEqual(result["support"], "member_only_support")
+        self.assertEqual(result["unresolved_ranges"], [])
+
+    def test_student_commentary_is_not_a_source_claim(self):
+        result = core_aggregate_claims.evaluate(
+            "In my view, ownership shapes coverage.", ["R1"])
+        self.assertEqual(result["attribution"], "student_commentary")
+        self.assertEqual(result["support"], "not_a_source_claim")
+
+    def test_plain_attribution_is_source_claim(self):
+        result = core_aggregate_claims.evaluate(
+            "Smith (2020) reports that ownership shapes coverage.", ["R1"])
+        self.assertEqual(result["attribution"], "source_claim")
+        self.assertEqual(result["support"], "source_support")
 
 
 if __name__ == "__main__":

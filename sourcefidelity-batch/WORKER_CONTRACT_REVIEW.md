@@ -158,3 +158,22 @@ falls outside an explicit window only when both dates are verified; leave
 undated works unresolved. Do not turn vague "recent" wording into a numeric
 mismatch. Examples cannot establish prevalence: three illustrative examples
 cannot support "most research" without a documented sample or synthesis.
+
+
+## Attribution and aggregate obligations
+
+Classify a statement before assigning support:
+
+- **member-only support** — the sentence attributes a claim to one cited member
+  of an aggregate ("one of three studies found…"); record only that member.
+- **aggregate** — "all three studies", "both sources", "most studies": member
+  evidence does not by itself support the aggregate. Record
+  `member_only_support` and any unresolved range/count.
+- **student commentary** — "I argue", "this essay contends", "in my view" is the
+  student's own reasoning, not a source claim; do not count it as source
+  support or as an uncited factual source claim.
+- **source claim** — a direct attribution to a cited source.
+
+Never turn one contributing source into "all three studies". Leave an
+aggregate range unresolved when the member count or wording cannot be tied to
+the contributing sources.
