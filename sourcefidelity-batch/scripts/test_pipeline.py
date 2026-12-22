@@ -143,6 +143,7 @@ from sourcefidelity_core import context_projection as core_context_projection  #
 from sourcefidelity_core import retrieval_fallbacks as core_retrieval_fallbacks  # noqa: E402
 from sourcefidelity_core import recency_rules as core_recency_rules  # noqa: E402
 from sourcefidelity_core import metadata_omissions as core_metadata_omissions  # noqa: E402
+from sourcefidelity_core import citation_census as core_citation_census  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13475,6 +13476,44 @@ class MetadataOmissionTests(unittest.TestCase):
              "url": "https://x.test/a", "work_kind": "journal_article"},
             self._record(identity_status="possible_match"))
         self.assertEqual(result, [])
+
+
+
+class CitationCensusTests(unittest.TestCase):
+    """P2.2: all structural markers are distinct and traceable."""
+
+    def test_compound_and_repeated_markers_are_distinct(self):
+        text = ("Smith (2020) showed this (Smith, 2020; Jones, 2021). "
+                "Later work (Smith, 2020) agreed with Lee (2022).")
+        markers = core_citation_census.markers("P1", text)
+        self.assertGreaterEqual(len(markers), 5)
+        self.assertEqual(len({row["id"] for row in markers}), len(markers))
+        self.assertEqual(len({(row["start"], row["end"]) for row in markers}), len(markers))
+        self.assertTrue(any("Jones" in row["marker"] for row in markers))
+
+    def test_reconcile_leaves_unknown_marker_unresolved(self):
+        census = core_citation_census.markers("P1", "Smith (2020) and Jones (2021).")
+        result = core_citation_census.reconcile(census, [
+            {"id": "C1", "paragraph_id": "P1", "marker": "Smith (2020)",
+             "start": 0, "end": 12}])
+        by_marker = {row["marker"]: row for row in result["markers"]}
+        self.assertEqual(by_marker["Smith (2020)"]["disposition"], "resolved")
+        self.assertEqual(by_marker["Jones (2021)"]["disposition"], "unresolved")
+        self.assertEqual(result["counts"]["unresolved"], 1)
+
+    def test_extract_candidates_includes_census(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "paper.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("Smith (2020) argued that media policy matters here.\n")
+            data = ec.build(path, "P1")
+        self.assertIn("citation_census", data)
+        self.assertGreaterEqual(data["citation_census"]["counts"]["markers"], 1)
+
+    def test_validate_rejects_missing_disposition_only_strict(self):
+        census = {"markers": [{"id": "M1", "disposition": ""}], "counts": {"markers": 1}}
+        bad = core_citation_census.validate(census)
+        self.assertTrue(bad)
 
 
 if __name__ == "__main__":

@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.join(SKILLS, "sourcefidelity-shared"))
 import hyperlink_audit as ha  # noqa: E402
 from sourcefidelity_core.citation_scope import build_scopes as build_citation_scopes  # noqa: E402
 from sourcefidelity_core.sentence_split import source_sentence_spans  # noqa: E402
+from sourcefidelity_core import citation_census  # noqa: E402
 
 REF_HEAD_RE = re.compile(
     r"^\s*(references?|references?\s+lists?|reference\s+lists?|list\s+of\s+references|"
@@ -690,6 +691,11 @@ def build(path, paper_id):
             "skipped_by_budget": 0,
         })
 
+    census_markers = []
+    for paragraph in paragraphs:
+        census_markers.extend(citation_census.markers(paragraph["id"], paragraph["text"]))
+    census = citation_census.reconcile(census_markers, citations)
+
     ambiguity = ambiguity_for(paragraphs, references, citations)
     counts = {}
     for item in uncited:
@@ -707,6 +713,7 @@ def build(path, paper_id):
                               if heading_index is not None and explicit_heading else ""),
         "references": references,
         "citations": citations,
+        "citation_census": census,
         "year_mentions": year_mentions,
         "quotes": quotes,
         "uncited_candidates": uncited,

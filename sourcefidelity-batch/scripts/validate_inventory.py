@@ -34,6 +34,7 @@ _SHARED = os.path.join(os.path.dirname(os.path.dirname(_HERE)), "sourcefidelity-
 if _SHARED not in sys.path:
     sys.path.insert(0, _SHARED)
 from sourcefidelity_core import multi_source  # noqa: E402
+from sourcefidelity_core import citation_census  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -114,6 +115,15 @@ def check_disposition(candidate_id, value, finals, errors, strict=False,
 
 def validate(cand, inv, strict=False):
     """Errors, warnings and counts for one inventory; writes nothing."""
+    census_errors = []
+    if strict and isinstance(cand, dict) and cand.get("citation_census"):
+        census_errors = citation_census.validate(cand.get("citation_census"))
+        known = {item.get("id") for item in (inv.get("occurrences") or [])}
+        for row in (cand.get("citation_census") or {}).get("markers") or []:
+            if row.get("disposition") == "resolved" and row.get("citation_id") not in known:
+                census_errors.append(
+                    f"citation marker {row.get('id')}: resolved citation "
+                    f"{row.get('citation_id')} is missing from the inventory")
     paragraphs = {p["id"]: p["text"] for p in cand.get("paragraphs", [])}
     errors, warnings = [], []
 
@@ -237,6 +247,7 @@ def validate(cand, inv, strict=False):
     if inv.get("counts") and inv["counts"] != core_counts:
         warnings.append(f"inventory counts {inv['counts']} differ from actual {core_counts}")
 
+    errors.extend(census_errors)
     return {"ok": not errors, "errors": errors, "warnings": warnings, "counts": counts}
 
 
