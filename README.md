@@ -161,6 +161,17 @@ Use the shared `.venv` interpreter (`sourcefidelity-review/.venv/bin/python`) or
 - Provider coverage, rate limits and access differ by network and by which optional keys are configured. A provider that cannot be reached is recorded as an unavailable adapter or an access limitation, never as absence.
 - A review with little inspectable text records the coverage limit and marks the affected claims Not Judged; it does not guess.
 
+## Data handling and retention
+
+Reviews operate on local copied files and may produce reports, ledgers,
+extractions, cached web pages and evidence excerpts containing student names,
+paper identifiers, URLs and quoted text. These artifacts can contain personally
+identifiable or unpublished material. The instructor is responsible for where
+copies are stored, who can access them and how long they are retained; delete
+the batch output, cached web pages and extracted source copies when the review
+is no longer needed. Do not publish a batch directory or review artifact
+without checking it for names, report IDs and source quotations.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

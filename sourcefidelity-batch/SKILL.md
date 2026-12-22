@@ -17,7 +17,7 @@ Do not review the papers yourself. Run the addendum's efficient pipeline: `prepa
 
 After every scheduled paper has a status, read only the `summary.json` files and write `batch_report.md` using the addendum template. Recompute the flags from the thresholds, compute the cohort text overlap, rank the works still needed in `acquisition_list.md`, aggregate source-level patterns by `source_key`, and preserve the per-paper reviews as the independent artifacts. The report also carries a `Batch review metrics` section aggregated from per-paper `review_metrics`. Do not rewrite or merge individual judgments. The batch report is a later aggregate, not a replacement for the independent reviews, and not a grade or misconduct determination.
 
-Use the addendum's scripts rather than retyping numbers: `scripts/text_overlap.py cohort` for the cohort overlap, `scripts/acquisition_list.py` for the acquisition ranking, and `scripts/batch_report.py` for the report itself. After a reappraisal changes any summary, run `scripts/align_report.py --batch ROOT` to refresh only the report's Paper summary table from the current summaries; it leaves the reappraisal narrative intact.
+Use the addendum's scripts rather than retyping numbers: `scripts/text_overlap.py cohort` for the cohort overlap, `scripts/acquisition_list.py` for the acquisition ranking, and `scripts/batch_report.py` for the report itself.
 
 When sources are later acquired, hand off to the `sourcefidelity-reappraise` skill, which re-assesses only the occurrences citing the newly supplied works and logs every changed judgment.
 

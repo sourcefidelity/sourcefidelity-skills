@@ -1435,7 +1435,7 @@ class TaskMatchingTests(unittest.TestCase):
 
 class ScriptBootstrapTests(unittest.TestCase):
     SCRIPTS = ("source_registry.py", "batch_report.py", "acquisition_list.py",
-               "validate_batch.py", "audit_tasks.py", "align_report.py")
+               "validate_batch.py", "audit_tasks.py")
 
     def test_batch_scripts_start_in_isolated_mode(self):
         for script in self.SCRIPTS:
