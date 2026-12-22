@@ -144,6 +144,7 @@ from sourcefidelity_core import retrieval_fallbacks as core_retrieval_fallbacks 
 from sourcefidelity_core import recency_rules as core_recency_rules  # noqa: E402
 from sourcefidelity_core import metadata_omissions as core_metadata_omissions  # noqa: E402
 from sourcefidelity_core import citation_census as core_citation_census  # noqa: E402
+from sourcefidelity_core import reading_gate as core_reading_gate  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13514,6 +13515,49 @@ class CitationCensusTests(unittest.TestCase):
         census = {"markers": [{"id": "M1", "disposition": ""}], "counts": {"markers": 1}}
         bad = core_citation_census.validate(census)
         self.assertTrue(bad)
+
+
+
+class SecondaryCitationTests(unittest.TestCase):
+    """P2.6: unattributed secondary citation and wider reported-viewpoint cues."""
+
+    def _sources(self, evidence):
+        return [{"r_id": "R1", "source_key": "s", "evidence": evidence,
+                 "locator": "p. 2"}]
+
+    def test_source_attributes_to_another_author_and_student_omits_it(self):
+        result = core_reading_gate.check_secondary_citation(
+            {"statement": "Media ownership shapes news coverage.", "marker": "(Lee, 2020)"},
+            self._sources("Smith (2015) argues that media ownership shapes news coverage."))
+        self.assertEqual(result["state"], "finding")
+        self.assertEqual(result["issue_type"], "secondary attribution presented as the cited source's own claim")
+
+    def test_explicit_endorsement_is_not_a_finding(self):
+        result = core_reading_gate.check_secondary_citation(
+            {"statement": "Media ownership shapes news coverage.", "marker": "(Lee, 2020)"},
+            self._sources("Lee (2020) endorses Smith's (2015) argument that media ownership shapes news coverage."))
+        self.assertEqual(result["state"], "pass")
+
+    def test_statement_already_names_secondary_author_passes(self):
+        result = core_reading_gate.check_secondary_citation(
+            {"statement": "According to Smith (2015), media ownership shapes news coverage.",
+             "marker": "(Lee, 2020)"},
+            self._sources("Smith (2015) argues that media ownership shapes news coverage."))
+        self.assertEqual(result["state"], "pass")
+
+    def test_partial_secondary_evidence_abstains(self):
+        result = core_reading_gate.check_secondary_citation(
+            {"statement": "Media ownership shapes news coverage.", "marker": "(Lee, 2020)"},
+            self._sources("According to a recent report, media ownership shapes news coverage."))
+        self.assertEqual(result["state"], "inconclusive")
+
+    def test_widened_reported_viewpoint_subject_is_flagged(self):
+        occurrence = {"statement": "Researchers say media ownership shapes news coverage.",
+                      "marker": "(Lee, 2020)"}
+        sources = self._sources("Researchers say media ownership shapes news coverage, "
+                                "while activists warn that the change harms local news.")
+        result = core_reading_gate.check_reported_viewpoint(occurrence, sources)
+        self.assertEqual(result["state"], "finding")
 
 
 if __name__ == "__main__":

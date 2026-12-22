@@ -41,12 +41,17 @@ ATTRIBUTION_SUBJECTS = re.compile(
     r"(?i)\b(executives|stations|broadcasters|critics|scholars|analysts|"
     r"officials|regulators|commission|industry|companies|firms|groups|"
     r"viewers|audiences|fans|users|readers|consumers|the public|people|"
-    r"president|ceo|executive|studio|marvel studios)\b")
+    r"president|ceo|executive|studio|marvel studios|researchers|authors|"
+    r"journalists|commentators|politicians|lawmakers|legislators|judges|courts|"
+    r"teachers|parents|workers|employees|stakeholders|advocates|activists)\b")
 ATTRIBUTION_VERBS = re.compile(
     r"(?i)\b(oppose|opposed|worry|worries|fear|fears|argue|argues|argued|"
     r"claim|claims|claimed|contend|contends|observe|observes|observed|"
     r"according to|believe|believes|say|says|said|note|notes|noted|"
-    r"feel|feels|felt|aware|perceive|perceives|perceived)\b")
+    r"feel|feels|felt|aware|perceive|perceives|perceived|allege|alleges|"
+    r"alleged|report|reports|reported|maintain|maintains|insist|insists|"
+    r"warn|warns|warned|urge|urges|urged|recommend|recommends|advocate|advocates|"
+    r"question|questions|doubt|doubts|dispute|disputes|criticize|criticizes)\b")
 AUTHOR_ATTRIBUTION = re.compile(
     r"(?i)\bas\s+[a-z][\w'’-]+(?:\s+(?:et\s+al\.?|and\s+[a-z][\w'’-]+))?"
     r"(?:\s*\(\d{4}[a-z]?\))?\s+"
@@ -55,7 +60,10 @@ AUTHOR_ATTRIBUTION = re.compile(
 VIEWPOINT_MARKERS = re.compile(
     r"(?i)\b(one viewpoint|another (?:view|viewpoint|argument)|"
     r"some (?:argue|say|claim)|critics (?:argue|say)|proponents|opponents|"
-    r"it is (?:argued|said)|the (?:view|argument) that)\b")
+    r"it is (?:argued|said|reported|alleged)|the (?:view|argument|claim) that|"
+    r"(?:researchers|authors|journalists|commentators|critics|advocates) "
+    r"(?:argue|say|claim|report|suggest|warn)|"
+    r"according to (?:one|some|other))\b")
 QUOTED = re.compile(r"[“\"]([^”\"]{2,200})[”\"]")
 MARKER_YEAR = re.compile(
     r"\(([A-Z][^,()]{1,40}?)\s*,\s*((?:19|20)\d{2})[a-z]?[^)]*\)")
@@ -607,6 +615,52 @@ def check_locator(occurrence, sources):
         {}, locator=observed_text)
 
 
+SECONDARY_ATTRIBUTION = re.compile(
+    r"(?i)\b(?:according to|citing|quoted in|as cited in|as reported by|"
+    r"draws? on|building on|quoting)\s+([A-Z][A-Za-z'’\-]+(?:\s+et\s+al\.?)?)")
+SECONDARY_VERB = re.compile(
+    r"(?:^|[.;]\s*)([A-Z][A-Za-z'’\-]+(?:\s+et\s+al\.?)?)\s*"
+    r"\((?:19|20)\d{2}[a-z]?\)\s+(?:argues?|claims?|notes?|finds?|shows?|"
+    r"states?|contends?|reports?|observes?|explains?|writes?|says?)")
+ENDORSEMENT = re.compile(
+    r"(?i)\b(?:endorses?|endorsed|agrees? with|agreed with|adopts?|adopted|"
+    r"supports?|supported|follows?|followed|takes up|took up|builds? on|built on)\b")
+
+
+def check_secondary_citation(occurrence, sources):
+    """B when a source's attribution to another author is presented as primary."""
+    if not sources:
+        return _result("secondary_citation", "declined", "no source evidence")
+    statement = occurrence.get("statement", "") or ""
+    plain = strip_marker(statement, occurrence.get("marker", ""))
+    if _is_cjk(plain) or any(_is_cjk(source.get("evidence", "")) for source in sources):
+        return _result("secondary_citation", "inconclusive",
+                       "CJK/secondary attribution needs semantic review")
+    for source in sources:
+        evidence = normalize(source.get("evidence", ""))
+        if not evidence:
+            continue
+        if ENDORSEMENT.search(evidence):
+            continue
+        cue = SECONDARY_ATTRIBUTION.search(evidence) or SECONDARY_VERB.search(evidence)
+        if not cue:
+            if "according to" in evidence.casefold() or "cited in" in evidence.casefold():
+                return _result("secondary_citation", "inconclusive",
+                               "secondary attribution cue but no clear author")
+            continue
+        author = cue.group(1)
+        if SECONDARY_ATTRIBUTION.search(statement) or SECONDARY_VERB.search(statement):
+            continue
+        if author.casefold() in plain.casefold():
+            continue
+        sentence, _ = _best_sentence(evidence, content_words(plain))
+        return _finding(
+            "secondary_citation", CATEGORY_B,
+            "secondary attribution presented as the cited source's own claim",
+            sentence or evidence[:400], source, secondary_author=author)
+    return _result("secondary_citation", "pass", "no unattributed secondary source")
+
+
 def analyze(occurrence, references=None, sources=None):
     """Run every reading-gate check for one occurrence."""
     sources = sources or []
@@ -623,6 +677,7 @@ def analyze(occurrence, references=None, sources=None):
     if patch["state"] != "finding" or cjk:
         checks.append(check_qualification(occurrence, sources))
     checks.append(check_reported_viewpoint(occurrence, sources))
+    checks.append(check_secondary_citation(occurrence, sources))
     findings = [check for check in checks if check.get("state") == "finding"]
     declined = [{"check": check["check"], "reason": check.get("reason", "")}
                 for check in checks if check.get("state") == "declined"]
