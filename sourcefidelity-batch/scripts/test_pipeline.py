@@ -147,6 +147,7 @@ from sourcefidelity_core import citation_census as core_citation_census  # noqa:
 from sourcefidelity_core import reading_gate as core_reading_gate  # noqa: E402
 from sourcefidelity_core import identity_hygiene as core_identity_hygiene  # noqa: E402
 from sourcefidelity_core import antecedents as core_antecedents  # noqa: E402
+from sourcefidelity_core import pdf_reference_layout as core_pdf_reference_layout  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -10688,7 +10689,7 @@ class FormattingAuditTests(unittest.TestCase):
             result = fa.audit("P1", tmp)
         self.assertFalse(result["available"])
         self.assertEqual(result["candidates"], [])
-        self.assertEqual(result["reason"], "no DOCX run data")
+        self.assertTrue(result["reason"].startswith("PDF style spans"))
 
     def test_unreadable_docx_is_unavailable_not_an_error(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -13638,6 +13639,42 @@ class AntecedentResolverTests(unittest.TestCase):
         self.assertTrue(data["antecedent_resolutions"])
         self.assertTrue(any(row.get("status") == "resolved"
                             for row in data["antecedent_resolutions"]))
+
+
+
+class PdfReferenceLayoutTests(unittest.TestCase):
+    """P2.4: text-native PDF reference spans yield formatting candidates."""
+
+    def _pages(self, italic=True, hanging=True):
+        def line(text, x0, font="Times"):
+            return {"spans": [{"text": text, "font": font, "flags": 0,
+                               "bbox": [x0, 0, x0 + 200, 12]}]}
+        spans = [line("References", 36)]
+        first = line("Smith, J. (2020). A Work. Journal, 1(1), 1-10.", 36)
+        second = line("Second line of the reference.", 54 if hanging else 36)
+        if italic:
+            second["spans"][0]["font"] = "Times-Italic"
+        else:
+            second["spans"][0]["font"] = "Times"
+        spans.append(first)
+        spans.append(second)
+        return [{"lines": spans}]
+
+    def test_complete_pdf_reference_layout_passes(self):
+        result = core_pdf_reference_layout.audit_pages(self._pages(italic=True, hanging=True), "P1")
+        self.assertTrue(result["available"])
+        self.assertEqual(result["candidates"], [])
+
+    def test_missing_italic_and_hanging_indent_are_reported(self):
+        result = core_pdf_reference_layout.audit_pages(self._pages(italic=False, hanging=False), "P1")
+        kinds = [row["kind"] for row in result["candidates"]]
+        self.assertIn("reference-missing-italic-element", kinds)
+        self.assertIn("reference-hanging-indent-absent", kinds)
+
+    def test_no_references_heading_returns_unavailable(self):
+        result = core_pdf_reference_layout.audit_pages([{"lines": []}], "P1")
+        self.assertFalse(result["available"])
+        self.assertIn("no references heading", result["reason"])
 
 
 if __name__ == "__main__":

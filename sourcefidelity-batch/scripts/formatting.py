@@ -28,6 +28,7 @@ import docx_text  # noqa: E402
 from sourcefidelity_core import artifact_transaction  # noqa: E402
 from sourcefidelity_core import title_scope  # noqa: E402
 from sourcefidelity_core import metadata_omissions  # noqa: E402
+from sourcefidelity_core import pdf_reference_layout  # noqa: E402
 
 RENDER = os.path.join(HERE, "render_review.py")
 WORD_FLOOR = 12
@@ -105,11 +106,15 @@ def audit(paper_id, root):
     if path is None or not path.exists():
         return {"paper_id": paper_id, "available": False, "candidates": [],
                 "counts": {}, "reason": "no DOCX"}
-    # Run formatting needs DOCX paragraph/run data. A PDF paper is not an
-    # error: it is unavailable, and the audit must not abort the batch.
-    if path.suffix.casefold() != ".docx":
+    # DOCX uses paragraph/run data; PDF uses text-native style spans only
+    # (never OCR-only style inference). Other formats remain unavailable.
+    if path.suffix.casefold() not in (".docx", ".pdf"):
         return {"paper_id": paper_id, "available": False, "candidates": [],
-                "counts": {}, "reason": "no DOCX run data"}
+                "counts": {}, "reason": "no DOCX/PDF run data"}
+    if path.suffix.casefold() == ".pdf":
+        result = pdf_reference_layout.audit(str(path), paper_id)
+        result["body_checked"] = False
+        return result
     try:
         data = docx_text.build(path)
     except Exception as exc:  # corrupted DOCX; one paper cannot abort the audit
