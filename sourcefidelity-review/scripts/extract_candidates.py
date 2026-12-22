@@ -43,6 +43,7 @@ import hyperlink_audit as ha  # noqa: E402
 from sourcefidelity_core.citation_scope import build_scopes as build_citation_scopes  # noqa: E402
 from sourcefidelity_core.sentence_split import source_sentence_spans  # noqa: E402
 from sourcefidelity_core import citation_census  # noqa: E402
+from sourcefidelity_core import antecedents  # noqa: E402
 
 REF_HEAD_RE = re.compile(
     r"^\s*(references?|references?\s+lists?|reference\s+lists?|list\s+of\s+references|"
@@ -695,6 +696,21 @@ def build(path, paper_id):
     for paragraph in paragraphs:
         census_markers.extend(citation_census.markers(paragraph["id"], paragraph["text"]))
     census = citation_census.reconcile(census_markers, citations)
+    antecedent_resolutions = []
+    for paragraph in paragraphs:
+        antecedent_resolutions.extend(antecedents.resolve(paragraph["text"], paragraph["id"]))
+    for item in uncited:
+        match = next((row for row in antecedent_resolutions
+                      if row["paragraph_id"] == item.get("paragraph_id")
+                      and row["start"] < item.get("end", 0)
+                      and item.get("start", 0) < row["end"]), None)
+        if match:
+            item["antecedent_status"] = match["status"]
+            item["antecedent"] = match.get("antecedent", "")
+            item["antecedent_span"] = [match.get("antecedent_start", -1),
+                                       match.get("antecedent_end", -1)]
+            if match["status"] == "resolved":
+                item["re_inventory_required"] = True
 
     ambiguity = ambiguity_for(paragraphs, references, citations)
     counts = {}
@@ -714,6 +730,7 @@ def build(path, paper_id):
         "references": references,
         "citations": citations,
         "citation_census": census,
+        "antecedent_resolutions": antecedent_resolutions,
         "year_mentions": year_mentions,
         "quotes": quotes,
         "uncited_candidates": uncited,

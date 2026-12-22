@@ -146,6 +146,7 @@ from sourcefidelity_core import metadata_omissions as core_metadata_omissions  #
 from sourcefidelity_core import citation_census as core_citation_census  # noqa: E402
 from sourcefidelity_core import reading_gate as core_reading_gate  # noqa: E402
 from sourcefidelity_core import identity_hygiene as core_identity_hygiene  # noqa: E402
+from sourcefidelity_core import antecedents as core_antecedents  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13595,6 +13596,48 @@ class IdentityHygieneTests(unittest.TestCase):
         self.assertEqual(agree["status"], "agree")
         self.assertEqual(distinct["status"], "distinct")
         self.assertTrue(distinct["disagreements"])
+
+
+
+class AntecedentResolverTests(unittest.TestCase):
+    """P2.1: singular/plural, typed head, expletive, chain and unresolved."""
+
+    def test_singular_and_plural(self):
+        singular = core_antecedents.resolve(
+            "The policy changed the market. This policy reduced competition.")
+        plural = core_antecedents.resolve(
+            "The policies were weak. These policies failed.")
+        self.assertEqual(singular[-1]["status"], "resolved")
+        self.assertEqual(singular[-1]["antecedent"], "policy")
+        self.assertEqual(plural[-1]["status"], "resolved")
+        self.assertEqual(plural[-1]["antecedent"], "policies")
+
+    def test_typed_head_and_chain(self):
+        typed = core_antecedents.resolve(
+            "The study found effects. The study was limited.")
+        chain = core_antecedents.resolve(
+            "The policy changed. This policy mattered. This policy endured.")
+        self.assertEqual(typed[-1]["head"], "study")
+        self.assertEqual(chain[-1]["status"], "resolved")
+        self.assertGreaterEqual(chain[-1]["chain_depth"], 1)
+
+    def test_expletive_it_is_not_a_referent(self):
+        result = core_antecedents.resolve("It is clear that the policy matters.")
+        self.assertEqual(result[0]["status"], "expletive")
+
+    def test_unresolved_referent_is_reported(self):
+        result = core_antecedents.resolve("This framework has no previous mention.")
+        self.assertEqual(result[0]["status"], "unresolved")
+
+    def test_extraction_attaches_antecedent_resolution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "paper.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("The policy changed the market (Smith, 2020). This policy reduced competition significantly across the entire regional market.\n")
+            data = ec.build(path, "P1")
+        self.assertTrue(data["antecedent_resolutions"])
+        self.assertTrue(any(row.get("status") == "resolved"
+                            for row in data["antecedent_resolutions"]))
 
 
 if __name__ == "__main__":
