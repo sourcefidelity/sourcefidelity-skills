@@ -148,6 +148,7 @@ from sourcefidelity_core import reading_gate as core_reading_gate  # noqa: E402
 from sourcefidelity_core import identity_hygiene as core_identity_hygiene  # noqa: E402
 from sourcefidelity_core import antecedents as core_antecedents  # noqa: E402
 from sourcefidelity_core import pdf_reference_layout as core_pdf_reference_layout  # noqa: E402
+from sourcefidelity_core import source_validator as core_source_validator  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13675,6 +13676,36 @@ class PdfReferenceLayoutTests(unittest.TestCase):
         result = core_pdf_reference_layout.audit_pages([{"lines": []}], "P1")
         self.assertFalse(result["available"])
         self.assertIn("no references heading", result["reason"])
+
+
+
+class CrossScriptAdmissionTests(unittest.TestCase):
+    """P3.3: different-script copies are unresolved; same-script mismatches reject."""
+
+    def test_cross_script_helper(self):
+        variant = core_source_validator.cross_script_variant(
+            "Media policy in China", "中国媒体政策研究")
+        self.assertTrue(variant["variant"])
+
+    def test_cross_script_web_copy_is_unresolved_not_rejected(self):
+        body = ("<html><head><title>Исследование медиаполитики</title></head>"
+                "<body><h1>Исследование медиаполитики</h1><p>"
+                + "Научная статья о медиаполитике. " * 120 + "</p></body></html>").encode("utf-8")
+        result = web_page.validate(body, {"title": "Media policy research",
+                                                "author": "Smith, J.", "year": "2020",
+                                                "kind": "article"})
+        self.assertTrue(result["script_variant"])
+        self.assertEqual(result["identity_confidence"], "unresolved")
+        self.assertFalse(result["accept"])
+
+    def test_same_script_wrong_title_still_rejected(self):
+        body = ("<html><head><title>Different Topic</title></head><body><h1>Different Topic</h1>"
+                "<p>" + "A completely different article. " * 200 + "</p></body></html>").encode("utf-8")
+        result = web_page.validate(body, {"title": "Media policy research",
+                                                "author": "Smith, J.", "year": "2020",
+                                                "kind": "article"})
+        self.assertFalse(result["script_variant"])
+        self.assertEqual(result["identity_confidence"], "rejected")
 
 
 if __name__ == "__main__":

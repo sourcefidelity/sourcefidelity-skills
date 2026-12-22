@@ -11,6 +11,8 @@ import json
 import re
 from difflib import SequenceMatcher
 
+from . import script_detect
+
 VERSION = "web-page-validation-v1"
 MIN_WORDS = {"article": 1000, "journal_article": 1000, "book_section": 1500,
              "chapter": 1500, "book": 25000, "monograph": 25000,
@@ -152,7 +154,14 @@ def validate(body, expected, kind=""):
     doi_match = bool(expected_doi and expected_doi.casefold() in page.casefold())
     material_title_conflict = bool(title and _ratio(title, expected_title) < 0.5
                                    and title_overlap < 0.8)
-    if material_title_conflict:
+    expected_script = script_detect.detect(expected_title + " " + raw_author).get("language", "unknown")
+    observed_script = script_detect.detect((title or "") + " " + text[:4000]).get("language", "unknown")
+    script_variant = bool(observed_script not in ("unknown", "latin", "")
+                          and (expected_script in ("unknown", "latin", "")
+                               or observed_script != expected_script))
+    if script_variant and not doi_match:
+        identity = "unresolved"
+    elif material_title_conflict:
         identity = "rejected"
     elif doi_match or (title_overlap >= 0.8 and author_ok and year_ok):
         identity = "high"
@@ -182,4 +191,5 @@ def validate(body, expected, kind=""):
             "title_overlap": round(title_overlap, 3), "words": words,
             "paginated": next_link, "cut_off": bool(cutoff),
             "nonwork": bool(nonwork), "mostly_notes": mostly_notes,
-            "restricted": restricted}
+            "restricted": restricted, "script_variant": script_variant,
+            "expected_script": expected_script, "observed_script": observed_script}

@@ -9,6 +9,8 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 
+from . import script_detect
+
 VERSION = "source-validation-v1"
 _BAD_PAGE = re.compile(r"\b(table of contents|search results|sign in|log in|access denied|"
                        r"cookie settings|subscription required|abstract only|"
@@ -57,6 +59,21 @@ def _abstract_only_page(front: str, page_count: int) -> bool:
         return False
     return not re.search(
         r"\b(introduction|method|results|discussion|references)\b", front, re.I)
+
+
+def cross_script_variant(expected_text, observed_text):
+    """True when a copy is in another script/language and cannot be rejected on identity."""
+    expected = script_detect.detect(str(expected_text or ""))
+    observed = script_detect.detect(str(observed_text or ""))
+    expected_language = expected.get("language", "unknown")
+    observed_language = observed.get("language", "unknown")
+    if expected_language in ("unknown", "", "latin"):
+        return {"variant": observed_language not in ("unknown", "", "latin"),
+                "expected_script": expected.get("script", ""),
+                "observed_script": observed.get("script", "")}
+    return {"variant": observed_language not in ("unknown", "", expected_language),
+            "expected_script": expected.get("script", ""),
+            "observed_script": observed.get("script", "")}
 
 
 def validate_pdf(content, expected):
@@ -159,6 +176,14 @@ def validate_pdf(content, expected):
                        "ISBN conflict in front matter", page_count=len(pages),
                        observed_identity={"isbn": sorted(found_isbns)},
                        isbn_conflict=True)
+    variant = cross_script_variant(
+        f"{title} {expected.get('author', '')}", front[:4000])
+    if variant["variant"] and not doi_match and not isbn:
+        return _result(False, "unresolved", completeness, quality,
+                       "different-script copy; native-script route required",
+                       page_count=len(pages), script_variant=True,
+                       expected_script=variant["expected_script"],
+                       observed_script=variant["observed_script"])
     accept = identity == "high" and complete and quality != "pure_scan"
     return _result(accept, identity, completeness, quality,
                    "accepted" if accept else "identity/completeness/quality gate",
