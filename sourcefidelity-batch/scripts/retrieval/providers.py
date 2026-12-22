@@ -233,3 +233,143 @@ def gallica_text(ark):
     text, result = transport.get_text(GALLICA_TEXT.format(ark=ark), "gallica")
     return {"provider": "gallica", "ark": ark, "text": text,
             "limitation": result.get("limitation", "")}
+
+
+# P2.8 keyless provider additions (ERIC, Gutenberg, Wikisource, Library of
+# Congress, generic DSpace/OAI). Parsers are pure; injected transport functions
+# keep CI offline and a failed provider returns a limitation, not absence.
+
+ERIC = "https://api.ies.ed.gov/eric/"
+GUTENDEX = "https://gutendex.com/books/"
+WIKISOURCE = "https://en.wikisource.org/w/api.php"
+LOC = "https://www.loc.gov/books/"
+MHA = "https://lantern.mediahist.org/catalog/"
+
+
+def eric_search(query):
+    params = {"search": query, "format": "json", "rows": "3",
+              "fields": "id,title,author,publicationdateyear,url,description"}
+    data, result = get_json(ERIC + "?" + urllib.parse.urlencode(params), "eric")
+    records = []
+    for doc in ((data or {}).get("response") or {}).get("docs") or []:
+        title = _text_value(doc.get("title"))
+        if not title:
+            continue
+        records.append({"provider": "eric", "id": doc.get("id", ""), "title": title,
+                        "author": _text_value(doc.get("author")),
+                        "year": _year(doc.get("publicationdateyear")),
+                        "access_url": _text_value(doc.get("url")),
+                        "description": _text_value(doc.get("description"))})
+    return {"provider": "eric", "found": bool(records), "records": records,
+            "limitation": "" if records or not result.get("limitation") else result["limitation"]}
+
+
+def gutenberg_search(query):
+    data, result = get_json(GUTENDEX + "?" + urllib.parse.urlencode({"search": query}), "gutenberg")
+    records = []
+    for row in (data or {}).get("results") or []:
+        title = str(row.get("title") or "").strip()
+        if not title:
+            continue
+        formats = row.get("formats") or {}
+        access = formats.get("text/html") or formats.get("text/plain; charset=utf-8") or next(
+            (url for url in formats.values() if isinstance(url, str) and url), "")
+        records.append({"provider": "gutenberg", "id": str(row.get("id") or ""),
+                        "title": title,
+                        "author": ", ".join(str(a.get("name") or "") for a in row.get("authors") or []
+                                            if isinstance(a, dict)),
+                        "year": _year(row.get("copyright") or ""),
+                        "access_url": access})
+    return {"provider": "gutenberg", "found": bool(records), "records": records,
+            "limitation": result.get("limitation", "")}
+
+
+def wikisource_search(query):
+    params = {"action": "query", "list": "search", "srsearch": query,
+              "format": "json", "srlimit": "3"}
+    data, result = get_json(WIKISOURCE + "?" + urllib.parse.urlencode(params), "wikisource")
+    records = []
+    for row in ((data or {}).get("query") or {}).get("search") or []:
+        title = str(row.get("title") or "").strip()
+        if title:
+            records.append({"provider": "wikisource", "pageid": row.get("pageid", ""),
+                            "title": title,
+                            "access_url": "https://en.wikisource.org/wiki/" +
+                                          urllib.parse.quote(title.replace(" ", "_"))})
+    return {"provider": "wikisource", "found": bool(records), "records": records,
+            "limitation": result.get("limitation", "")}
+
+
+def wikisource_text(title):
+    params = {"action": "query", "prop": "extracts", "explaintext": "1",
+              "titles": title, "format": "json"}
+    data, result = get_json(WIKISOURCE + "?" + urllib.parse.urlencode(params), "wikisource")
+    pages = ((data or {}).get("query") or {}).get("pages") or {}
+    text = ""
+    for page in pages.values():
+        text = str(page.get("extract") or "")
+        break
+    return {"provider": "wikisource", "title": title, "text": text,
+            "limitation": result.get("limitation", "")}
+
+
+def loc_search(query):
+    params = {"q": query, "fo": "json", "c": "3"}
+    data, result = get_json(LOC + "?" + urllib.parse.urlencode(params), "loc")
+    records = []
+    for row in (data or {}).get("results") or []:
+        title = str(row.get("title") or "").strip()
+        if not title:
+            continue
+        records.append({"provider": "loc", "id": str(row.get("id") or ""),
+                        "title": title, "author": str(row.get("contributor") or ""),
+                        "year": _year(row.get("date") or ""),
+                        "access_url": str(row.get("id") or "")})
+    return {"provider": "loc", "found": bool(records), "records": records,
+            "limitation": result.get("limitation", "")}
+
+
+def oai_search(base_url, metadata_prefix="oai_dc"):
+    """Generic DSpace/OAI-PMH ListRecords reader."""
+    params = {"verb": "ListRecords", "metadataPrefix": metadata_prefix}
+    result = fetch(base_url + ("&" if "?" in base_url else "?") +
+                   urllib.parse.urlencode(params), "oai")
+    records = []
+    if result.get("text"):
+        try:
+            root = ET.fromstring(result["text"])
+            for record in root.iter():
+                if not isinstance(record.tag, str) or not record.tag.endswith("record"):
+                    continue
+                dc = record.find(".//" + OAI_DC + "dc")
+                if dc is None:
+                    continue
+                title = (dc.findtext(DC + "title") or "").strip()
+                if not title:
+                    continue
+                ids = [node.text or "" for node in dc.findall(DC + "identifier")]
+                url = next((value for value in ids if value.startswith(("http://", "https://"))), "")
+                records.append({"provider": "oai", "title": title,
+                                "author": (dc.findtext(DC + "creator") or "").strip(),
+                                "year": _year(dc.findtext(DC + "date") or ""),
+                                "access_url": url})
+        except ET.ParseError:
+            result["limitation"] = "not_xml"
+    return {"provider": "oai", "found": bool(records), "records": records,
+            "limitation": result.get("limitation", "")}
+
+
+def page_window(text, page_number, locator=""):
+    """P2.8: turn one full-text page into a locator-ready evidence window."""
+    body = str(text or "").strip()
+    if not body:
+        return {"ready": False, "text": "", "locator": locator or f"p. {page_number}",
+                "limitation": "empty page text"}
+    return {"ready": True, "text": body, "locator": locator or f"p. {page_number}",
+            "page": page_number, "start": 0, "end": len(body), "limitation": ""}
+
+
+def _text_value(value):
+    if isinstance(value, list):
+        return "; ".join(str(item) for item in value if item is not None)
+    return str(value or "")

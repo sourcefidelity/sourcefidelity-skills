@@ -13863,5 +13863,54 @@ class ReserveSearchTests(unittest.TestCase):
         self.assertEqual(result["wider_search_extra_calls"], 1)
 
 
+
+class KeylessProviderTests(unittest.TestCase):
+    """P2.8: ERIC/Gutenberg/Wikisource/LoC/OAI parsers and page windows."""
+
+    def test_eric_fixture_parses_without_network(self):
+        payload = {"response": {"docs": [{"id": "ED123", "title": "Media literacy",
+                                           "author": "Smith, J.", "publicationdateyear": "2020",
+                                           "url": "https://eric.ed.gov/?id=ED123"}]}}
+        with mock.patch.object(providers, "get_json", return_value=(payload, {})):
+            result = providers.eric_search("media literacy")
+        self.assertTrue(result["found"])
+        self.assertEqual(result["records"][0]["id"], "ED123")
+        self.assertEqual(result["records"][0]["year"], "2020")
+
+    def test_gutenberg_and_wikisource_fixtures(self):
+        gutenberg = {"results": [{"id": 11, "title": "Alice", "authors": [{"name": "Carroll, Lewis"}],
+                                  "formats": {"text/html": "https://gutenberg.example/11.html"}}]}
+        wiki = {"query": {"search": [{"title": "Alice", "pageid": 7}]}}
+        with mock.patch.object(providers, "get_json", return_value=(gutenberg, {})):
+            g = providers.gutenberg_search("alice")
+        with mock.patch.object(providers, "get_json", return_value=(wiki, {})):
+            w = providers.wikisource_search("alice")
+        self.assertEqual(g["records"][0]["access_url"], "https://gutenberg.example/11.html")
+        self.assertEqual(w["records"][0]["title"], "Alice")
+
+    def test_loc_oai_and_provider_failure_limitation(self):
+        loc = {"results": [{"title": "A report", "id": "https://loc.example/1",
+                            "contributor": "Smith", "date": "2020"}]}
+        oai = "<OAI-PMH><ListRecords><record><oai_dc:dc xmlns:oai_dc=\"http://www.openarchives.org/OAI/2.0/oai_dc/\"><dc:title xmlns:dc=\"http://purl.org/dc/elements/1.1/\">A Work</dc:title><dc:identifier xmlns:dc=\"http://purl.org/dc/elements/1.1/\">https://repo.example/1</dc:identifier></oai_dc:dc></record></ListRecords></OAI-PMH>"
+        with mock.patch.object(providers, "get_json", return_value=(loc, {})):
+            l = providers.loc_search("report")
+        with mock.patch.object(providers, "fetch", return_value={"text": oai}):
+            o = providers.oai_search("https://repo.example/oai")
+        with mock.patch.object(providers, "get_json", return_value=(None, {"limitation": "timeout"})):
+            failed = providers.eric_search("x")
+        self.assertTrue(l["found"])
+        self.assertTrue(o["found"])
+        self.assertFalse(failed["found"])
+        self.assertEqual(failed["limitation"], "timeout")
+
+    def test_fulltext_page_yields_locator_ready_window(self):
+        window = providers.page_window("The film earned $100 million in 2020.", 4)
+        self.assertTrue(window["ready"])
+        self.assertEqual(window["locator"], "p. 4")
+        self.assertIn("$100 million", window["text"])
+        empty = providers.page_window("", 4)
+        self.assertFalse(empty["ready"])
+
+
 if __name__ == "__main__":
     unittest.main()
