@@ -27,6 +27,7 @@ for path in (HERE, REVIEW, SHARED):
 import docx_text  # noqa: E402
 from sourcefidelity_core import artifact_transaction  # noqa: E402
 from sourcefidelity_core import title_scope  # noqa: E402
+from sourcefidelity_core import metadata_omissions  # noqa: E402
 
 RENDER = os.path.join(HERE, "render_review.py")
 WORD_FLOOR = 12
@@ -35,7 +36,8 @@ CANDIDATE_KINDS = ("body-title-roman", "reference-missing-italic-element",
                    "reference-hanging-indent-absent", "reference-heading-wording",
                    "reference-duplicate", "reference-alphabetisation",
                    "citation-ampersand-form", "citation-et-al-form",
-                   "citation-initials", "citation-punctuation")
+                   "citation-initials", "citation-punctuation",
+                   "reference-doi-omission", "reference-author-omission")
 
 
 def norm(value):
@@ -176,6 +178,31 @@ def audit(paper_id, root):
             add("reference-alphabetisation", ref_texts[index][1],
                 ref_texts[index][0][:100], "alphabetical order",
                 ref_texts[index - 1][0][:100], "reference list is not alphabetised")
+    try:
+        registry = json.loads((pathlib.Path(root) / "source_registry.json").read_text(
+            encoding="utf-8")).get("works", {})
+    except (OSError, ValueError):
+        registry = {}
+    for para in refs:
+        text = norm(para.get("text"))
+        if not text:
+            continue
+        source_key = para.get("source_key") or ""
+        record = registry.get(source_key) or {}
+        if not record:
+            record = next((rec for rec in registry.values()
+                           if norm(rec.get("identity", {}).get("verbatim", "")) == text), {})
+        for item in metadata_omissions.candidates(
+                {"verbatim": text, "source_key": source_key,
+                 "work_kind": para.get("work_kind") or record.get("work_kind", ""),
+                 "url": para.get("url") or "",
+                 "link_status": para.get("link_status") or ""}, record):
+            candidates.append({
+                "id": f"F{len(candidates) + 1}", "kind": item["kind"],
+                "paragraph_id": para.get("id", ""), "span": text[:120],
+                "text": item["text"], "observed": item["observed"],
+                "detail": item["detail"], "inspected_record": item["inspected_record"],
+            })
     cite_path = work / "candidates.json"
     if cite_path.exists():
         citations = (json.loads(cite_path.read_text(encoding="utf-8")) or {}).get("citations") or []

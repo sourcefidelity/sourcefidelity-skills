@@ -142,6 +142,7 @@ from sourcefidelity_core import pdf_discovery as core_pdf_discovery  # noqa: E40
 from sourcefidelity_core import context_projection as core_context_projection  # noqa: E402
 from sourcefidelity_core import retrieval_fallbacks as core_retrieval_fallbacks  # noqa: E402
 from sourcefidelity_core import recency_rules as core_recency_rules  # noqa: E402
+from sourcefidelity_core import metadata_omissions as core_metadata_omissions  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13433,6 +13434,47 @@ class RecencyRuleTests(unittest.TestCase):
     def test_some_examples_wording_does_not_claim_prevalence(self):
         result = core_recency_rules.assess("Some examples fit this pattern.", [2020, 2021])
         self.assertEqual(result["prevalence"], "")
+
+
+
+class MetadataOmissionTests(unittest.TestCase):
+    """P1.4: verified DOI and author omissions become candidates."""
+
+    def _record(self, **kw):
+        base = {"identity_status": "confirmed", "doi_status": "confirmed",
+                "identity": {"title": "A Work", "author": "Smith, J.",
+                             "doi": "10.1234/abc", "year": "2020", "journal": "Journal"}}
+        base["identity"].update(kw.pop("identity", {}))
+        base.update(kw)
+        return base
+
+    def test_linked_article_missing_verified_doi(self):
+        result = core_metadata_omissions.candidates(
+            {"verbatim": "Smith, J. (2020). A work. Journal, 1(1), 1-2. https://x.test/a",
+             "url": "https://x.test/a", "work_kind": "journal_article"},
+            self._record())
+        self.assertEqual([row["kind"] for row in result], ["reference-doi-omission"])
+        self.assertEqual(result[0]["inspected_record"]["identity"]["doi"], "10.1234/abc")
+
+    def test_no_verified_doi_raises_no_doi_candidate(self):
+        result = core_metadata_omissions.candidates(
+            {"verbatim": "Smith, J. (2020). A work. Journal, 1(1), 1-2. https://x.test/a",
+             "url": "https://x.test/a", "work_kind": "journal_article"},
+            self._record(identity={"doi": ""}))
+        self.assertFalse([row for row in result if row["kind"] == "reference-doi-omission"])
+
+    def test_authorless_journal_entry_gets_author_candidate(self):
+        result = core_metadata_omissions.candidates(
+            {"verbatim": "A work. (2020). Journal, 1(1), 1-2.",
+             "work_kind": "journal_article"}, self._record())
+        self.assertIn("reference-author-omission", [row["kind"] for row in result])
+
+    def test_conflicting_or_unresolved_metadata_abstains(self):
+        result = core_metadata_omissions.candidates(
+            {"verbatim": "A work. (2020). Journal, 1(1), 1-2.",
+             "url": "https://x.test/a", "work_kind": "journal_article"},
+            self._record(identity_status="possible_match"))
+        self.assertEqual(result, [])
 
 
 if __name__ == "__main__":
