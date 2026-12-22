@@ -13376,5 +13376,34 @@ class RetrievalFallbackTests(unittest.TestCase):
         self.assertEqual(stored["fallback_route"], "alternate_url")
 
 
+
+class OperationalHardeningTests(unittest.TestCase):
+    """P3.4: CJK-aware budget, rendered parity and bounded failure text."""
+
+    def test_han_packet_reports_over_budget(self):
+        han = bounded_request.budget_status({"text": "汉" * 1000}, 500)
+        ascii_ = bounded_request.budget_status({"text": "a" * 1000}, 500)
+        self.assertEqual(han["status"], "over_budget")
+        self.assertTrue(han["over_budget"])
+        self.assertFalse(ascii_["over_budget"])
+        self.assertGreater(han["tokens"], ascii_["tokens"])
+
+    def test_rendered_review_must_keep_finding_ids(self):
+        findings = {"occurrences": [{"id": "C1", "category": "A"}],
+                    "references": [{"id": "R2", "category": "B"}]}
+        self.assertEqual(vb.rendered_parity_errors(findings, "C1 issue"), [
+            "rendered review missing B finding R2"])
+        self.assertEqual(vb.rendered_parity_errors(findings, "C1 issue; R2 issue"), [])
+
+    def test_failure_text_has_no_paths_or_urls(self):
+        message = "failed opening /Users/private/paper.pdf from https://example.com/a?token=1"
+        text = bounded_request.bounded_failure(message)
+        self.assertNotIn("/Users/private", text)
+        self.assertNotIn("https://", text)
+        self.assertIn("<path>", text)
+        self.assertIn("<url>", text)
+        self.assertLessEqual(len(bounded_request.bounded_failure("x" * 1000)), 240)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -69,6 +69,18 @@ def artifact_parity_errors(findings, summary):
     return errors
 
 
+def rendered_parity_errors(findings, report_text):
+    """P3.4: every A/B finding ID must survive into the rendered review."""
+    errors = []
+    text = str(report_text or "")
+    counts = finding_counts.issue_counts(findings or {})
+    for category in ("A", "B"):
+        for finding_id in counts.get(category, {}).get("ids", []):
+            if finding_id not in text:
+                errors.append(f"rendered review missing {category} finding {finding_id}")
+    return errors
+
+
 def link_reconciliation_errors(summary):
     """Check link-count parity between raw archive subsets and references (R172)."""
     errors = []
@@ -226,6 +238,15 @@ def check_findings(root, pid):
         if legacy:
             warns.append("legacy Not Judged reason(s): " + ", ".join(legacy[:6]))
         counts = finding_counts.render_counts(f)
+        report_path = os.path.join(folder, "review.md")
+        if os.path.exists(report_path):
+            try:
+                report_text = open(report_path, encoding="utf-8").read()
+            except OSError:
+                report_text = ""
+            rendered_errors = rendered_parity_errors(f, report_text)
+            if rendered_errors:
+                hard_errors.extend(rendered_errors)
         if summary:
             errors = artifact_parity_errors(f, summary)
             if summary.get("category_a_findings") != counts["A"]:

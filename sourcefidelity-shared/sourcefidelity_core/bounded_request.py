@@ -42,3 +42,35 @@ def encode(packet):
 def decode(raw):
     value = json.loads(raw.decode("utf-8") if isinstance(raw, bytes) else raw)
     return payload(value)
+
+
+def estimate_tokens(value):
+    """CJK-aware local token estimate for a packet value or string."""
+    if isinstance(value, str):
+        text = value
+    else:
+        text = canonical(value).decode("utf-8", "replace")
+    cjk = sum(1 for ch in text if "\u3400" <= ch <= "\u9fff"
+              or "\u3040" <= ch <= "\u30ff" or "\uac00" <= ch <= "\ud7af")
+    return int(cjk + (len(text) - cjk) / 4 + 0.999)
+
+
+def budget_status(packet, max_tokens=0):
+    """Report local packet token size and whether it exceeds a budget."""
+    tokens = estimate_tokens(packet)
+    over = bool(max_tokens and tokens > int(max_tokens))
+    return {"tokens": tokens, "max_tokens": int(max_tokens or 0),
+            "over_budget": over,
+            "status": "over_budget" if over else "within_budget"}
+
+
+def bounded_failure(message, limit=240):
+    """Bounded failure text without local paths or URLs (P3.4)."""
+    import re
+    text = str(message or "")
+    text = re.sub(r"https?://\S+", "<url>", text)
+    text = re.sub(r"(?:[A-Za-z]:\\|/)[^\s:,;]+", "<path>", text)
+    text = " ".join(text.split())
+    if len(text) > limit:
+        text = text[: max(0, limit - 1)] + "…"
+    return text
