@@ -150,6 +150,7 @@ from sourcefidelity_core import antecedents as core_antecedents  # noqa: E402
 from sourcefidelity_core import pdf_reference_layout as core_pdf_reference_layout  # noqa: E402
 from sourcefidelity_core import source_validator as core_source_validator  # noqa: E402
 from sourcefidelity_core import human_confirmation as core_human_confirmation  # noqa: E402
+from sourcefidelity_core import pdf_layout_audit as core_pdf_layout_audit  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13743,6 +13744,53 @@ class HumanConfirmationTests(unittest.TestCase):
         self.assertEqual(findings["references"][0]["human_confirmation"]["question"],
                          "Is this the cited chapter?")
         self.assertEqual(result["log_row"]["answers"]["completeness"], "unresolved")
+
+
+
+class PdfLayoutAuditTests(unittest.TestCase):
+    """P2.3: truncated copies and two-up layouts are explicit."""
+
+    def test_toc_beyond_page_count_is_incomplete_or_truncated(self):
+        text = "Contents\nIntroduction ........ 1\nConclusion ........ 120\n" + "body " * 100
+        result = core_pdf_layout_audit.assessment(text, page_count=10)
+        self.assertEqual(result["status"], "incomplete_or_truncated")
+        self.assertIn(120, result["toc_beyond_page_count"])
+
+    def test_partial_marker_and_printed_gap_are_truncation_evidence(self):
+        marker = core_pdf_layout_audit.assessment("DRAFT — partial copy", page_count=3)
+        gap = core_pdf_layout_audit.assessment(
+            "text", page_count=5, printed_pages=[2, 3, 5])
+        self.assertEqual(marker["status"], "incomplete_or_truncated")
+        self.assertTrue(any("partial" in gap_item for gap_item in marker["gaps"]))
+        self.assertEqual(gap["printed_page_gaps"], [4])
+
+    def test_complete_copy(self):
+        result = core_pdf_layout_audit.assessment(
+            "Introduction\n" + "body " * 100 + "\nReferences\n" + "ref " * 30,
+            page_count=8, printed_pages=[1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(result["status"], "complete")
+        self.assertTrue(result["back_matter"])
+
+    def test_two_up_without_mapping_records_limitation(self):
+        lines = [{"bbox": [10, 10, 40, 20], "text": "left page text"},
+                 {"bbox": [10, 30, 40, 40], "text": "left page text"},
+                 {"bbox": [60, 10, 90, 20], "text": "right page text"},
+                 {"bbox": [60, 30, 90, 40], "text": "right page text"}]
+        result = core_pdf_layout_audit.detect_two_up(
+            [{"pdf_page": 1, "width": 100, "height": 80, "lines": lines}])
+        self.assertTrue(result["two_up"])
+        self.assertFalse(result["pages"][0]["mapping_available"])
+        self.assertIn("two-up", result["limitation"])
+
+    def test_two_up_with_folios_maps_logical_pages(self):
+        lines = [{"bbox": [10, 5, 45, 15], "text": "12"},
+                 {"bbox": [60, 5, 95, 15], "text": "13"},
+                 {"bbox": [10, 20, 45, 30], "text": "left body"},
+                 {"bbox": [60, 20, 95, 30], "text": "right body"}]
+        result = core_pdf_layout_audit.detect_two_up(
+            [{"pdf_page": 1, "width": 100, "height": 80, "lines": lines}])
+        self.assertEqual(result["pages"][0]["logical_pages"], [12, 13])
+        self.assertTrue(result["pages"][0]["mapping_available"])
 
 
 if __name__ == "__main__":

@@ -58,6 +58,12 @@ def _utf8_streams():
 _utf8_streams()
 
 
+def detect_two_up_layout(pages):
+    """P2.3: two-up/N-up detection wrapper over shared layout audit."""
+    from sourcefidelity_core import pdf_layout_audit
+    return pdf_layout_audit.detect_two_up(pages)
+
+
 def default_cache_root():
     """Per-platform cache directory, overridable with SOURCEFIDELITY_CACHE."""
     override = os.environ.get("SOURCEFIDELITY_CACHE")

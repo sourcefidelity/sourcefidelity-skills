@@ -76,6 +76,12 @@ def cross_script_variant(expected_text, observed_text):
             "observed_script": observed.get("script", "")}
 
 
+def assess_pdf_completeness(text, page_count=0, printed_pages=(), last_page_text=""):
+    """P2.3: page/TOC/printed-gap completeness assessment."""
+    from . import pdf_layout_audit
+    return pdf_layout_audit.assessment(text, page_count, printed_pages, last_page_text)
+
+
 def validate_pdf(content, expected):
     """Validate a retrieved PDF; never accept a scan-only or listing page."""
     if not bytes(content).startswith(b"%PDF"):
