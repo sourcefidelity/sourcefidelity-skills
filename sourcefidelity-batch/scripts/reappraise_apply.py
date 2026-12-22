@@ -526,7 +526,7 @@ def _restore(path, original):
         Path(path).write_bytes(original)
 
 
-def apply_all(folder, task, judgments, day, link_block=None):
+def apply_all(folder, task, judgments, day, link_block=None, confirmations=None):
     """Apply one set of judgments to review, ledger and summary together.
 
     Each artifact is rendered and validated in memory before any file is
@@ -562,6 +562,14 @@ def apply_all(folder, task, judgments, day, link_block=None):
     findings_old = load(findings_path, {})
     findings_new = (render_findings_data(findings_old, summary_new, judgments, day)
                     if findings_old else None)
+    confirmation_rows = []
+    if confirmations and findings_new is not None:
+        from sourcefidelity_core import human_confirmation
+        for record in confirmations:
+            result = human_confirmation.apply_to_findings(
+                findings_new, record, record.get("file_sha256", ""))
+            if result.get("log_row"):
+                confirmation_rows.append(result["log_row"])
     if link_block:
         link_states.apply_observations(summary_new, link_block)
         lines = render_review.hyperlink_scope_lines(summary_new)
@@ -598,6 +606,7 @@ def apply_all(folder, task, judgments, day, link_block=None):
             Path(tmp).unlink(missing_ok=True)
     return {"changes": len(rows), "ledger_rows_updated": ledger_updated,
             "summary": summary_new, "log": rows,
+            "confirmation_log": confirmation_rows,
             "findings_changed": findings_new is not None}
 
 

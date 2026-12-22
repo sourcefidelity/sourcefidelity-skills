@@ -149,6 +149,7 @@ from sourcefidelity_core import identity_hygiene as core_identity_hygiene  # noq
 from sourcefidelity_core import antecedents as core_antecedents  # noqa: E402
 from sourcefidelity_core import pdf_reference_layout as core_pdf_reference_layout  # noqa: E402
 from sourcefidelity_core import source_validator as core_source_validator  # noqa: E402
+from sourcefidelity_core import human_confirmation as core_human_confirmation  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13706,6 +13707,42 @@ class CrossScriptAdmissionTests(unittest.TestCase):
                                                 "kind": "article"})
         self.assertFalse(result["script_variant"])
         self.assertEqual(result["identity_confidence"], "rejected")
+
+
+
+class HumanConfirmationTests(unittest.TestCase):
+    """P2.5: bounded confirmation records and file-hash invalidation."""
+
+    def _record(self, **kw):
+        answers = {"identity": "confirmed", "edition_component": "confirmed",
+                   "completeness": "unresolved"}
+        answers.update(kw.pop("answers", {}))
+        return core_human_confirmation.make_record(
+            "R1", "k", "sha-current", answers,
+            question="Is this the cited chapter?", answer="Yes, but the book is separate.",
+            component="chapter")
+
+    def test_chapter_confirmation_leaves_completeness_unresolved(self):
+        record = self._record()
+        self.assertEqual(record["answers"]["completeness"], "unresolved")
+        with self.assertRaises(ValueError):
+            self._record(answers={"completeness": "confirmed"})
+
+    def test_changed_file_invalidates_confirmation(self):
+        record = self._record()
+        self.assertTrue(core_human_confirmation.usable(record, "sha-current")["usable"])
+        check = core_human_confirmation.usable(record, "sha-changed")
+        self.assertFalse(check["usable"])
+        self.assertEqual(check["reason"], "file_changed")
+
+    def test_applied_confirmation_attaches_question_answer_and_log(self):
+        record = self._record()
+        findings = {"references": [{"id": "R1"}]}
+        result = core_human_confirmation.apply_to_findings(findings, record, "sha-current")
+        self.assertTrue(result["applied"])
+        self.assertEqual(findings["references"][0]["human_confirmation"]["question"],
+                         "Is this the cited chapter?")
+        self.assertEqual(result["log_row"]["answers"]["completeness"], "unresolved")
 
 
 if __name__ == "__main__":
