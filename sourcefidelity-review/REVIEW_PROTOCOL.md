@@ -273,6 +273,18 @@ For multi-source citations, explain each source's contribution, then assess thei
 
 Provide concise evidence with a precise locator in the cited work, chosen by the rules in "Locators: printed pages before PDF pages" below. Show enough context to identify numerical fields and list items; avoid figure-only excerpts, bylines, unrelated links, and large irrelevant blocks. Use short quotations and paraphrases within applicable copyright limits; repeated excerpts from one source count together.
 
+### Recency and literature claims (P1.5)
+
+- Record the claimed window (for example “the last five years” or “since 2020”)
+  and the verified publication date of each cited work.
+- A work outside an explicit window is a recency mismatch only when the window
+  and the work date are both verified; an undated work is unresolved.
+- Vague wording such as “recent research” produces no numeric mismatch; record
+  the dates and leave the claim qualified.
+- “Some examples fit” is not evidence for “most research”. Three examples can
+  illustrate a pattern but cannot verify prevalence; mark prevalence claims
+  without a documented sample or synthesis as Not Supported/qualified.
+
 ### Locators: printed pages before PDF pages
 
 The page a reader can find is the **printed page of the edition the student used** — the folio printed on it. A PDF page number is a property of the file, not of the work: it shifts with front matter, inserted plates, split scans and the reader's own export settings. Students cite printed pages, so printed pages are what a review tests, reports and corrects.

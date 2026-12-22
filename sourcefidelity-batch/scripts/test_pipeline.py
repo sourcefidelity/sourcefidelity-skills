@@ -141,6 +141,7 @@ from sourcefidelity_core import pdf_completeness as core_pdf_completeness  # noq
 from sourcefidelity_core import pdf_discovery as core_pdf_discovery  # noqa: E402
 from sourcefidelity_core import context_projection as core_context_projection  # noqa: E402
 from sourcefidelity_core import retrieval_fallbacks as core_retrieval_fallbacks  # noqa: E402
+from sourcefidelity_core import recency_rules as core_recency_rules  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13403,6 +13404,35 @@ class OperationalHardeningTests(unittest.TestCase):
         self.assertIn("<path>", text)
         self.assertIn("<url>", text)
         self.assertLessEqual(len(bounded_request.bounded_failure("x" * 1000)), 240)
+
+
+
+class RecencyRuleTests(unittest.TestCase):
+    """P1.5: explicit windows, vague recency and prevalence examples."""
+
+    def test_explicit_five_year_window_flags_outside_date(self):
+        result = core_recency_rules.assess(
+            "Studies in the last five years show this pattern.", [2020, 2024], 2026)
+        self.assertEqual(result["window"]["start"], 2021)
+        self.assertEqual(result["outside_window"], [2020])
+        self.assertTrue(result["findings"])
+
+    def test_vague_recent_wording_has_no_mismatch(self):
+        result = core_recency_rules.assess("Recent research shows this.", [2018, 2024], 2026)
+        self.assertIsNone(result["window"])
+        self.assertEqual(result["outside_window"], [])
+        self.assertEqual(result["prevalence"], "vague_recency_no_mismatch")
+
+    def test_three_examples_cannot_verify_most_research(self):
+        result = core_recency_rules.assess(
+            "Most research shows this; for example, three studies found it.", [2020, 2021, 2022])
+        self.assertEqual(result["prevalence"], "insufficient_examples_for_prevalence")
+        self.assertTrue(any(row["type"] == "prevalence_claim_not_supported_by_examples"
+                            for row in result["findings"]))
+
+    def test_some_examples_wording_does_not_claim_prevalence(self):
+        result = core_recency_rules.assess("Some examples fit this pattern.", [2020, 2021])
+        self.assertEqual(result["prevalence"], "")
 
 
 if __name__ == "__main__":
