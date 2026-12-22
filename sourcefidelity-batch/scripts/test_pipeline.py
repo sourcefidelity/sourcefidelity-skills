@@ -153,6 +153,7 @@ from sourcefidelity_core import human_confirmation as core_human_confirmation  #
 from sourcefidelity_core import pdf_layout_audit as core_pdf_layout_audit  # noqa: E402
 from sourcefidelity_core import aggregate_claims as core_aggregate_claims  # noqa: E402
 from sourcefidelity_core import reserve_search as core_reserve_search  # noqa: E402
+from sourcefidelity_core import efficiency_metrics as core_efficiency_metrics  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -13910,6 +13911,43 @@ class KeylessProviderTests(unittest.TestCase):
         self.assertIn("$100 million", window["text"])
         empty = providers.page_window("", 4)
         self.assertFalse(empty["ready"])
+
+
+
+class EfficiencyMetricsTests(unittest.TestCase):
+    """R198/R199: matched comparison and the R60 adoption bar."""
+
+    def _metrics(self, **kw):
+        base = {"gold_verdicts": 18, "bibliography_complete": True,
+                "wall_minutes": 15, "cost_usd": 0.09, "max_request_tokens": 90000,
+                "main_context_full_source": False, "stable_runs": 2,
+                "verdict_differences": 0}
+        base.update(kw)
+        return base
+
+    def test_cost_uses_same_pricing(self):
+        cost = core_efficiency_metrics.compute_cost(1_000_000, 100_000, 0, 0.10, 0.40)
+        self.assertAlmostEqual(cost, 0.14, places=6)
+
+    def test_matched_benchmark_requires_same_context(self):
+        app = {"paper_id": "P1", "model": "m", "pricing": "p", "cache_state": "cold",
+               "prompt_tokens": 1000, "completion_tokens": 100, "cost_usd": 0.01,
+               "wall_seconds": 60, "max_request_tokens": 500, "model_calls": 2}
+        good = core_efficiency_metrics.matched_benchmark(app, dict(app), dict(app))
+        bad = core_efficiency_metrics.matched_benchmark(app, {**app, "cache_state": "warm"}, app)
+        self.assertTrue(good["valid"])
+        self.assertFalse(bad["valid"])
+        self.assertEqual(bad["mismatches"][0]["field"], "cache_state")
+
+    def test_adoption_bar_eligible_and_failures(self):
+        good = core_efficiency_metrics.adoption_bar(self._metrics())
+        bad = core_efficiency_metrics.adoption_bar(self._metrics(
+            gold_verdicts=17, wall_minutes=20, cost_usd=0.2,
+            max_request_tokens=120000, main_context_full_source=True, stable_runs=1))
+        self.assertTrue(good["eligible"])
+        self.assertEqual(good["mode"], "default")
+        self.assertEqual(bad["mode"], "opt_in")
+        self.assertTrue(bad["failed"])
 
 
 if __name__ == "__main__":
