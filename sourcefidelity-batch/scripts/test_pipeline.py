@@ -14280,5 +14280,39 @@ class BoundedRunReportTests(unittest.TestCase):
         self.assertEqual(report["adoption"]["mode"], "opt_in")
 
 
+
+class SessionMetricsExtractionTests(unittest.TestCase):
+    """R198: session-log usage extraction feeds matched benchmark metrics."""
+
+    def test_session_usage_sums_calls_cost_and_wall(self):
+        import extract_session_metrics as esm
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for index, (start, input_tokens, output, cache) in enumerate(
+                    [(1000, 100, 10, 900), (5000, 200, 20, 800)]):
+                path = os.path.join(tmp, f"s{index}.jsonl")
+                events = [
+                    {"type": "session", "createdAt": start},
+                    {"type": "subagent/descriptor",
+                     "data": {"agentModel": "deepseek-flash"}},
+                    {"type": "assistant/message", "time": start + 1000,
+                     "data": {"usage": {"inputTokens": input_tokens,
+                                         "outputTokens": output,
+                                         "cacheReadTokens": cache}}},
+                ]
+                with open(path, "w", encoding="utf-8") as handle:
+                    for event in events:
+                        handle.write(json.dumps(event) + "\n")
+                paths.append(path)
+            result = esm.metrics_from_sessions(paths)
+        self.assertEqual(result["prompt_tokens"], 2000)
+        self.assertEqual(result["completion_tokens"], 30)
+        self.assertEqual(result["cached_tokens"], 1700)
+        self.assertEqual(result["model_calls"], 2)
+        self.assertEqual(result["max_request_tokens"], 1000)
+        self.assertEqual(result["wall_seconds"], 5.0)
+        self.assertAlmostEqual(result["cost_usd"], (300 * 0.15 + 1700 * 0.003 + 30 * 0.6) / 1e6, places=6)
+
+
 if __name__ == "__main__":
     unittest.main()
