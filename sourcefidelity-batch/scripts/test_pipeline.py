@@ -154,6 +154,7 @@ from sourcefidelity_core import pdf_layout_audit as core_pdf_layout_audit  # noq
 from sourcefidelity_core import aggregate_claims as core_aggregate_claims  # noqa: E402
 from sourcefidelity_core import reserve_search as core_reserve_search  # noqa: E402
 from sourcefidelity_core import efficiency_metrics as core_efficiency_metrics  # noqa: E402
+from sourcefidelity_core import internal_consistency as core_internal_consistency  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -14058,6 +14059,41 @@ class BenchmarkCompareCliTests(unittest.TestCase):
         self.assertEqual(report["rows"]["app"]["prompt_tokens"], 1000)
         self.assertIn("adoption", report)
         self.assertEqual(report["adoption"]["mode"], "opt_in")
+
+
+
+class InternalConsistencyTests(unittest.TestCase):
+    """R131: internal/cited consistency is a check, not a truth verdict."""
+
+    def test_matching_fact_is_consistent(self):
+        result = core_internal_consistency.check(
+            "The film earned $100 million in 2020.",
+            cited_sources=["The film earned $100 million in 2020."])
+        self.assertEqual(result["status"], "consistent")
+        self.assertTrue(result["matches"])
+        self.assertIn("not a truth verdict", result["note"])
+
+    def test_same_key_different_value_contradicts_cited(self):
+        result = core_internal_consistency.check(
+            "The film earned $100 million in 2020.",
+            cited_sources=["The film earned $200 million in 2020."])
+        self.assertEqual(result["status"], "contradicts_cited")
+        self.assertTrue(result["conflicts"])
+
+    def test_other_passage_conflict_is_internally_inconsistent(self):
+        result = core_internal_consistency.check(
+            "Coverage reached 40% of households in 2021.",
+            other_passages=["Coverage reached 50% of households in 2021."])
+        self.assertEqual(result["status"], "internally_inconsistent")
+
+    def test_no_comparable_fact_is_unsupported_internal_only(self):
+        result = core_internal_consistency.check(
+            "The film earned $100 million in 2020.", cited_sources=["A different 2021 report."])
+        self.assertEqual(result["status"], "unsupported_internal_only")
+
+    def test_non_numeric_claim_is_not_checkable(self):
+        result = core_internal_consistency.check("The film is effective.", [])
+        self.assertEqual(result["status"], "not_checkable")
 
 
 if __name__ == "__main__":
