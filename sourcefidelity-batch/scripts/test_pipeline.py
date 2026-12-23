@@ -10090,6 +10090,23 @@ class ClauseUncitedTests(unittest.TestCase):
         self.assertTrue(rows)
         self.assertIn("this increase", rows[0]["text"])
 
+    def test_temporal_sequence_cue_marks_factual_sentence_as_continuation(self):
+        data = self._build(
+            "Smith (2020) found that uptake rose. Later, uptake reached 40% of households in 2021.")
+        rows = [row for row in data["uncited_candidates"]
+                if row.get("outcome") == "possible_continuation"]
+        self.assertTrue(rows)
+        self.assertIn("Later", rows[0]["text"])
+        self.assertIn("fact", rows[0]["signals"])
+
+    def test_temporal_cue_is_possible_continuation_not_covered(self):
+        data = self._build(
+            "Smith (2020) found that uptake rose. Subsequently, coverage reached 40% of households in 2021.")
+        rows = [row for row in data["uncited_candidates"]
+                if row.get("outcome") == "possible_continuation"]
+        self.assertTrue(rows)
+        self.assertEqual(rows[0]["outcome"], "possible_continuation")
+
     def test_independent_claim_after_a_citation_is_uncited(self):
         data = self._build(
             "Smith (2020) found that uptake rose. The ministry expanded the "

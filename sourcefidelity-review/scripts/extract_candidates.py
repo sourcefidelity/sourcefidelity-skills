@@ -285,7 +285,11 @@ CONTINUATION = re.compile(
     r"^(?:this|these|it|its|they|their|such|that|the same|accordingly|"
     r"consequently|however|moreover|furthermore|in addition|as a result|thus|"
     r"therefore|meanwhile|but|and|which|who|ultimately|overall|in short|"
-    r"taken together|this shows|suggests that)\b", re.I)
+    r"taken together|this shows|suggests that|then|next|later|subsequently|"
+    r"afterward|afterwards|soon after|following this|in the following)\b", re.I)
+SEQUENCE_CUE = re.compile(
+    r"^(?:then|next|later|subsequently|afterward|afterwards|soon after|"
+    r"following this|in the following)\b", re.I)
 ANALYSIS_RE = re.compile(
     r"\b(?:groundbreaking|profound|iconic|outstanding|formulaic|generic|weak|"
     r"brilliant|masterpiece|disappointing|remarkable|impressive|flawed|"
@@ -352,8 +356,9 @@ def clause_uncited(paragraphs, citations, limit=None):
                 previous_cited = index > 0 and bool(scopes[index - 1].get("citations"))
                 factual = any(name in signals for name in ("fact", "name", "claim", "quote"))
                 analysis_only = "analysis" in signals and not factual
-                strong_continuation = bool(re.match(
-                    r"^(?:this|these|such|that|the same)\b", text, re.I))
+                strong_continuation = bool(
+                    re.match(r"^(?:this|these|such|that|the same)\b", text, re.I)
+                    or SEQUENCE_CUE.match(text))
                 continuation = strong_continuation or ((not factual) and (
                     bool(CONTINUATION.match(text))
                     or (previous_cited and not any(name in signals for name in ("fact", "name")))))
