@@ -139,6 +139,32 @@ def deterministic_formatting(root, findings_path):
     return {"available": True, "counts": audit.get("counts", {}), **result}
 
 
+def deterministic_links(root, findings_path):
+    """R205: offline link classification + HL findings before final render."""
+    import json as _json
+    import shutil
+    batch = os.path.join(SKILLS, "sourcefidelity-batch", "scripts")
+    if batch not in sys.path:
+        sys.path.insert(0, batch)
+    import link_states
+    candidates = [os.path.join(root, "paper-masked.docx"),
+                  os.path.join(root, "paper", "paper-masked.docx")]
+    docx = next((path for path in candidates if os.path.exists(path)), "")
+    if not docx:
+        return {"available": False, "reason": "masked DOCX missing"}
+    report, block = link_states.audit_paper(docx, fetch=False)
+    work = os.path.join(root, "_work", "paper")
+    link_states.write(work, report, block)
+    findings = _json.loads(Path(findings_path).read_text(encoding="utf-8"))
+    findings = link_states.apply_invalid_identifier_hyperlinks(
+        findings, report.get("rows", []))
+    Path(findings_path).write_text(_json.dumps(findings, ensure_ascii=False, indent=1),
+                                   encoding="utf-8")
+    shutil.copyfile(findings_path, os.path.join(work, "findings.json"))
+    return {"available": True, "rows": len(report.get("rows", [])),
+            "block": block}
+
+
 def deterministic_correspondence(root):
     """R205: write the reference-list correspondence artifact before render."""
     batch = os.path.join(SKILLS, "sourcefidelity-batch", "scripts")
@@ -245,6 +271,7 @@ def main(argv=None):
             Path(findings_path).write_bytes(Path(claim_findings).read_bytes())
             if args.complete:
                 completeness = deterministic_formatting(args.out, findings_path)
+                completeness["links"] = deterministic_links(args.out, findings_path)
                 completeness["correspondence"] = deterministic_correspondence(args.out)
                 if not completeness.get("available"):
                     print(json.dumps({"completeness": completeness}), file=sys.stderr)

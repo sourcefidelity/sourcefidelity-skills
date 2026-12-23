@@ -4322,6 +4322,21 @@ class MetricsTests(unittest.TestCase):
         self.assertIn("uncached", block)
 
 
+class InvalidIdentifierHyperlinkTests(unittest.TestCase):
+    """R205: malformed DOI with no URL becomes an HL finding."""
+
+    def test_invalid_identifier_without_url_adds_hl(self):
+        rows = [{"reference_id": "R10", "link_class": "invalid_identifier",
+                 "url": "", "invalid_identifier": ["malformed DOI: doi:1007/x"],
+                 "entry": "Yilamu (2017)"}]
+        findings = {"references": [{"id": "R10", "verbatim": "Yilamu (2017). Work."}],
+                    "summary": {}}
+        result = ls.apply_invalid_identifier_hyperlinks(findings, rows)
+        self.assertEqual(len(result["summary"]["hyperlinks_missing"]), 1)
+        self.assertIn("R10", result["summary"]["hyperlinks_missing"][0]["work"])
+        self.assertIn("malformed DOI", result["summary"]["hyperlinks_missing"][0]["reason"])
+
+
 class LinkStatesTests(unittest.TestCase):
     def test_block_counts_each_class(self):
         report = {"rows": [

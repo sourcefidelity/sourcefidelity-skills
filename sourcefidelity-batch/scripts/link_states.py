@@ -95,6 +95,31 @@ def apply_invalid_identifier_findings(findings, rows):
     return updated
 
 
+def apply_invalid_identifier_hyperlinks(findings, rows):
+    """R205: malformed DOI/URL with no usable link becomes an HL finding."""
+    updated = {**(findings or {})}
+    summary = updated.setdefault("summary", {})
+    missing = list(summary.get("hyperlinks_missing") or [])
+    have = {str(item.get("work") if isinstance(item, dict) else item) for item in missing}
+    refs = {ref.get("id"): ref for ref in updated.get("references", []) or []
+            if isinstance(ref, dict)}
+    for row in rows or []:
+        if not isinstance(row, dict) or row.get("link_class") != "invalid_identifier":
+            continue
+        if row.get("url"):
+            continue
+        rid = row.get("reference_id", "")
+        ref = refs.get(rid, {})
+        work = f"{rid} — {str(ref.get('verbatim') or row.get('entry', ''))[:60]}"
+        if work in have:
+            continue
+        detail = "; ".join(row.get("invalid_identifier") or []) or "invalid identifier"
+        missing.append({"work": work, "reason": "no usable link: " + detail})
+        have.add(work)
+    summary["hyperlinks_missing"] = missing
+    return updated
+
+
 def block_from_report(report):
     """Classified counts for one audit report."""
     counts = {key: 0 for key in STATES}
