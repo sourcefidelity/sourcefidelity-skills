@@ -5955,6 +5955,33 @@ class BatchClaimPanelTests(unittest.TestCase):
         self.assertEqual(len(samples), 3)
 
 
+class ClaimReserveApplyTests(unittest.TestCase):
+    """R205: reserve verdict resolves a borderline first judgment."""
+
+    def test_qualified_reserve_support_flips_but_qualified_keeps_prior(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "_work" / "P1"
+            records = work / "reserve-records"
+            records.mkdir(parents=True)
+            (records / "C1.1.json").write_text(json.dumps({
+                "claim_id": "C1.1", "occurrence_id": "C1",
+                "prior_judgment": "Qualified or Mixed", "judgment": "Supports",
+                "reason": "reserve evidence resolves the omission", "sources": []}),
+                encoding="utf-8")
+            findings = {"occurrences": [{"id": "C1", "judgment": "Qualified or Mixed"}]}
+            result = cpanel.apply_reserve_records(work, findings)
+            item = result["occurrences"][0]
+            self.assertEqual(item["judgment"], "Supports")
+            self.assertEqual(item["reserve_prior_judgment"], "Qualified or Mixed")
+            (records / "C1.1.json").write_text(json.dumps({
+                "claim_id": "C1.1", "occurrence_id": "C1",
+                "prior_judgment": "Qualified or Mixed", "judgment": "Qualified or Mixed",
+                "reason": "still partial", "sources": []}), encoding="utf-8")
+            again = cpanel.apply_reserve_records(
+                work, {"occurrences": [{"id": "C1", "judgment": "Qualified or Mixed"}]})
+            self.assertEqual(again["occurrences"][0]["judgment"], "Qualified or Mixed")
+
+
 class OnePaperOrchestrationTests(unittest.TestCase):
     def test_packets_are_written_to_each_citation(self):
         with tempfile.TemporaryDirectory() as tmp:

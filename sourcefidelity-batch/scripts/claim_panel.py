@@ -88,6 +88,35 @@ def merge_panel_findings(panel, direct):
     return panel
 
 
+def apply_reserve_records(work, findings):
+    """R205: use a reserve verdict only to resolve a borderline first verdict."""
+    records = sorted((Path(work) / "reserve-records").glob("*.json"))
+    if not records:
+        return findings
+    by_id = {item.get("id"): item for item in findings.get("occurrences", []) or []
+             if isinstance(item, dict)}
+    for path in records:
+        record = load(path)
+        item = by_id.get(record.get("occurrence_id"))
+        if item is None:
+            continue
+        prior = record.get("prior_judgment") or item.get("judgment")
+        reserve = record.get("judgment")
+        adopt = ((prior == "Not Judged" and reserve in
+                  ("Supports", "Qualified or Mixed", "Not Supported", "Contradicts"))
+                 or (prior == "Qualified or Mixed" and reserve in
+                     ("Supports", "Not Supported", "Contradicts")))
+        if not adopt:
+            continue
+        item["reserve_prior_judgment"] = prior
+        item["judgment"] = reserve
+        item["sources"] = record.get("sources") or []
+        item["note"] = "reserve pass: " + str(record.get("reason") or "")
+        item["not_judged_reason"] = ""
+        item["reserve_pass"] = True
+    return findings
+
+
 def papers(root, keys=()):
     wanted = {key.strip() for key in keys if key.strip()}
     return [path for path in sorted(Path(root).glob("P*"))
@@ -191,6 +220,7 @@ def render(root, samples=3, keys=()):
         panel_findings = load(assembled)
         direct = load(findings_path)
         merged = merge_panel_findings(panel_findings, direct)
+        merged = apply_reserve_records(work, merged)
         write_json(findings_path, merged)
         rendered = subprocess.run(
             [sys.executable, "-I", str(HERE / "render_review.py"),
