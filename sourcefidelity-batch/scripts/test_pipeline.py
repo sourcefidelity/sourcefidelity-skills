@@ -155,6 +155,7 @@ from sourcefidelity_core import aggregate_claims as core_aggregate_claims  # noq
 from sourcefidelity_core import reserve_search as core_reserve_search  # noqa: E402
 from sourcefidelity_core import efficiency_metrics as core_efficiency_metrics  # noqa: E402
 from sourcefidelity_core import internal_consistency as core_internal_consistency  # noqa: E402
+from sourcefidelity_core import apa_title_case as core_apa_title_case  # noqa: E402
 from sourcefidelity_core import provider_conflict_audit as core_provider_conflict_audit  # noqa: E402
 from sourcefidelity_core import claim_profiles as core_claim_profiles  # noqa: E402
 from sourcefidelity_core import structured_verification as core_structured_verification  # noqa: E402
@@ -10729,6 +10730,45 @@ class FormattingAuditTests(unittest.TestCase):
             result = fa.audit("P1", tmp)
         self.assertFalse(result["available"])
         self.assertTrue(result["reason"].startswith("unreadable DOCX"))
+
+
+class ReferenceConsistencyFormattingTests(unittest.TestCase):
+    """P1.3: duplicate R IDs and title-case candidates with proper-noun abstention."""
+
+    def _audit(self, references, finding_refs):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "P1"))
+            os.makedirs(os.path.join(tmp, "_work", "P1"))
+            rows = "".join(f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>" for text in ["References"] + references)
+            doc = ('<w:document xmlns:w="' + dt.W[1:-1] + '"><w:body>' + rows
+                   + '</w:body></w:document>')
+            with zipfile.ZipFile(os.path.join(tmp, "P1", "paper-masked.docx"), "w") as z:
+                z.writestr("word/document.xml", doc)
+            with open(os.path.join(tmp, "_work", "P1", "paper.json"), "w") as f:
+                json.dump({"paper_id": "P1", "reference_heading": "References"}, f)
+            with open(os.path.join(tmp, "_work", "P1", "findings.json"), "w") as f:
+                json.dump({"references": finding_refs}, f)
+            return fa.audit("P1", tmp)
+
+    def test_duplicate_reference_names_both_r_ids(self):
+        text = "Doe, J. (2020). A book. Publisher."
+        result = self._audit([text, text], [{"id": "R1", "verbatim": text},
+                                             {"id": "R2", "verbatim": text}])
+        dup = [c for c in result["candidates"] if c["kind"] == "reference-duplicate"]
+        self.assertEqual(len(dup), 1)
+        self.assertEqual(dup[0]["r_ids"], ["R1", "R2"])
+        self.assertIn("R1", dup[0]["detail"])
+        self.assertIn("R2", dup[0]["detail"])
+
+    def test_title_case_candidate_and_sentence_case_abstention(self):
+        title_case = "Doe, J. (2020). The Rise and Fall of the Roman Empire. Publisher."
+        sentence_case = "Roe, J. (2020). The rise and fall of the Roman Empire. Publisher."
+        result = self._audit([title_case, sentence_case], [
+            {"id": "R1", "verbatim": title_case}, {"id": "R2", "verbatim": sentence_case}])
+        case = [c for c in result["candidates"] if c["kind"] == "reference-title-case"]
+        self.assertEqual(len(case), 1)
+        self.assertIn("Rise and Fall", case[0]["observed"])
+        self.assertEqual(core_apa_title_case.is_title_case("The Roman Empire"), False)
 
 
 class FormattingBlockTests(unittest.TestCase):

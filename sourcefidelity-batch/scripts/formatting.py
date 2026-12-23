@@ -29,6 +29,7 @@ from sourcefidelity_core import artifact_transaction  # noqa: E402
 from sourcefidelity_core import title_scope  # noqa: E402
 from sourcefidelity_core import metadata_omissions  # noqa: E402
 from sourcefidelity_core import pdf_reference_layout  # noqa: E402
+from sourcefidelity_core import apa_title_case  # noqa: E402
 
 RENDER = os.path.join(HERE, "render_review.py")
 WORD_FLOOR = 12
@@ -38,7 +39,8 @@ CANDIDATE_KINDS = ("body-title-roman", "reference-missing-italic-element",
                    "reference-duplicate", "reference-alphabetisation",
                    "citation-ampersand-form", "citation-et-al-form",
                    "citation-initials", "citation-punctuation",
-                   "reference-doi-omission", "reference-author-omission")
+                   "reference-doi-omission", "reference-author-omission",
+                   "reference-title-case")
 
 
 def norm(value):
@@ -266,13 +268,14 @@ def audit(paper_id, root):
     body, refs = _body_and_refs(data, paper.get("reference_heading", "References"))
     candidates = []
 
-    def add(kind, paragraph, span, expected, observed, detail=""):
+    def add(kind, paragraph, span, expected, observed, detail="", **extra):
         if kind not in CANDIDATE_KINDS:
             raise ValueError(f"unknown formatting candidate kind: {kind}")
         candidates.append({
             "id": f"F{len(candidates) + 1}", "kind": kind,
             "paragraph_id": paragraph.get("id", ""), "span": span,
             "text": expected, "observed": observed, "detail": detail,
+            **extra,
         })
 
     # Longest titles claim their spans first so "Saw X" is one candidate, not
@@ -326,19 +329,51 @@ def audit(paper_id, root):
             add("reference-hanging-indent-absent", para, text[:80], "hanging indent",
                 json.dumps(indent or {}), "reference entry has no hanging indent")
 
+    finding_references = findings.get("references") or []
+    ref_id_by_text = {}
+    for ref in finding_references:
+        if isinstance(ref, dict):
+            ref_id_by_text.setdefault(norm(ref.get("verbatim")).casefold(), []).append(
+                ref.get("id", ""))
+    ref_proper = set()
+    for ref in finding_references:
+        if not isinstance(ref, dict):
+            continue
+        before_year = re.split(r"\((?:19|20)\d{2}", str(ref.get("verbatim") or ""), 1)[0]
+        ref_proper |= {word.casefold() for word in re.findall(r"[A-Z][a-z]{2,}", before_year)}
     seen_refs = {}
     ref_texts = []
     for para in refs:
         text = norm(para.get("text"))
         if not text:
             continue
+        ref_queue = ref_id_by_text.get(text.casefold(), [])
+        ref_id = ref_queue.pop(0) if ref_queue else ""
         key = re.sub(r"\W+", "", text.casefold())
         if key in seen_refs:
-            add("reference-duplicate", para, text[:100], seen_refs[key], text[:100],
-                "duplicate reference entry")
+            first = seen_refs[key]
+            add("reference-duplicate", para, text[:100], first["text"], text[:100],
+                f"duplicate reference entry: {first['r_id'] or first['paragraph_id']} "
+                f"and {ref_id or para.get('id', '')}",
+                related_paragraph_id=first["paragraph_id"],
+                r_ids=[first["r_id"], ref_id])
         else:
-            seen_refs[key] = text[:100]
+            seen_refs[key] = {"text": text[:100], "paragraph_id": para.get("id", ""),
+                              "r_id": ref_id}
             ref_texts.append((text, para))
+        # P1.3: title-case detector for non-film reference entries only.
+        try:
+            import resolve_dois
+            parsed = resolve_dois.parse_reference(text)
+            kind = resolve_dois.entry_kind(text, parsed)
+        except Exception:  # noqa: BLE001
+            parsed, kind = {"title": ""}, ""
+        title = str(parsed.get("title") or "")
+        if kind in ("article", "book") and title:
+            item = apa_title_case.candidate(title, ref_proper)
+            if item:
+                add(item["kind"], para, title[:120], item["text"], item["observed"],
+                    item["detail"])
     for index in range(1, len(ref_texts)):
         if ref_texts[index][0].casefold() < ref_texts[index - 1][0].casefold():
             add("reference-alphabetisation", ref_texts[index][1],
