@@ -117,6 +117,10 @@ def apply_invalid_identifier_hyperlinks(findings, rows):
         missing.append({"work": work, "reason": "no usable link: " + detail})
         have.add(work)
     summary["hyperlinks_missing"] = missing
+    if missing:
+        lines = summary.setdefault("category_a", [])
+        if "invalid DOI/URL supplied" not in lines:
+            lines.append("invalid DOI/URL supplied")
     return updated
 
 

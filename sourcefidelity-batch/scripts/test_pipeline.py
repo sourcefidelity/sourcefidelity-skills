@@ -4335,6 +4335,7 @@ class InvalidIdentifierHyperlinkTests(unittest.TestCase):
         self.assertEqual(len(result["summary"]["hyperlinks_missing"]), 1)
         self.assertIn("R10", result["summary"]["hyperlinks_missing"][0]["work"])
         self.assertIn("malformed DOI", result["summary"]["hyperlinks_missing"][0]["reason"])
+        self.assertIn("invalid DOI/URL supplied", result["summary"]["category_a"])
 
 
 class LinkStatesTests(unittest.TestCase):
@@ -5568,6 +5569,13 @@ class PrepareTextTests(unittest.TestCase):
 
 
 class ClaimSampleTests(unittest.TestCase):
+    def test_not_supported_is_a_first_class_panel_verdict(self):
+        self.assertIn("Not Supported", core_claim.VERDICTS)
+        judgment, reason, code = claims_cli.sample_panel(
+            ["Not Supported", "Not Supported", "Not Supported"])
+        self.assertEqual(judgment, "Not Supported")
+        self.assertEqual(code, "")
+        self.assertIn("not_supported", reason)
     def test_three_agreeing_samples_pass(self):
         judgment, reason, code = claims_cli.sample_panel(
             ["Supports", "Supports", "Supports"], required=3)
@@ -5953,6 +5961,35 @@ class BatchClaimPanelTests(unittest.TestCase):
             cpanel.record(str(root), samples=3)
             samples = sorted((root / "_work" / "P1" / "claim-records").glob("C1.1.sample-*.json"))
         self.assertEqual(len(samples), 3)
+
+
+class SourceLevelRecordTests(unittest.TestCase):
+    """R205: a Not Supported bounded claim gets its source-level record."""
+
+    def test_not_supported_claim_creates_misrepresented_record(self):
+        findings = {"occurrences": [{
+            "id": "C11", "judgment": "Not Supported", "statement": "Author emphasised X",
+            "sources": [{"source_key": "middleton", "r_id": "R4",
+                         "contribution": "reports X as a competing viewpoint",
+                         "evidence": "One viewpoint ... Another is X"}]}]}
+        result = cpanel.ensure_source_level_records(findings)
+        self.assertEqual(len(result["misrepresented"]), 1)
+        self.assertEqual(result["misrepresented"][0]["source_key"], "middleton")
+
+
+class PanelAuthoritativeMergeTests(unittest.TestCase):
+    """R205: a valid three-sample panel replaces stale direct judgments."""
+
+    def test_authoritative_panel_keeps_its_verdict(self):
+        panel = {"occurrences": [{"id": "C1", "judgment": "Supports"},
+                                 {"id": "C2", "judgment": "Not Judged",
+                                  "not_judged_reason": "samples_split"}]}
+        direct = {"occurrences": [{"id": "C1", "judgment": "Qualified or Mixed"},
+                                  {"id": "C2", "judgment": "Supports"}]}
+        merged = cpanel.merge_panel_findings(panel, direct, authoritative=True)
+        by_id = {item["id"]: item for item in merged["occurrences"]}
+        self.assertEqual(by_id["C1"]["judgment"], "Supports")
+        self.assertEqual(by_id["C2"]["judgment"], "Not Judged")
 
 
 class ClaimReserveApplyTests(unittest.TestCase):

@@ -52,7 +52,7 @@ def write_json(path, value):
     temporary.replace(path)
 
 
-def merge_panel_findings(panel, direct):
+def merge_panel_findings(panel, direct, authoritative=False):
     """Keep the direct worker for unpaneled claims; use panel votes where available."""
     direct_by_id = {item.get("id"): item for item in direct.get("occurrences", [])}
     merged = []
@@ -71,8 +71,9 @@ def merge_panel_findings(panel, direct):
                 and direct_item is not None):
             merged.append(direct_item)
             continue
-        if (item.get("judgment") in ("Supports", "Qualified or Mixed",
-                                     "Contradicts", "Not Supported")
+        if (not authoritative
+                and item.get("judgment") in ("Supports", "Qualified or Mixed",
+                                             "Contradicts", "Not Supported")
                 and direct_item and direct_item.get("judgment") in
                 ("Supports", "Qualified or Mixed", "Contradicts", "Not Supported")
                 and item["judgment"] != direct_item["judgment"]):
@@ -114,6 +115,42 @@ def apply_reserve_records(work, findings):
         item["note"] = "reserve pass: " + str(record.get("reason") or "")
         item["not_judged_reason"] = ""
         item["reserve_pass"] = True
+    return findings
+
+
+def ensure_source_level_records(findings):
+    """R205: Not Supported/Contradicts claims need a source-level record."""
+    records = list(findings.get("misrepresented") or [])
+    covered_keys, covered_rids = set(), set()
+    for record in ((findings.get("misrepresented") or [])
+                   + (findings.get("nonexistent") or [])
+                   + (findings.get("unverifiable") or [])):
+        if isinstance(record, dict):
+            if record.get("source_key"):
+                covered_keys.add(record["source_key"])
+            if record.get("r_id"):
+                covered_rids.add(record["r_id"])
+    seen = {(r.get("source_key"), r.get("r_id"), r.get("claim"))
+            for r in records if isinstance(r, dict)}
+    for occurrence in findings.get("occurrences", []) or []:
+        if occurrence.get("judgment") not in ("Not Supported", "Contradicts"):
+            continue
+        if str(occurrence.get("source_level_exemption") or "").strip():
+            continue
+        for source in occurrence.get("sources") or []:
+            key = source.get("source_key") or ""
+            rid = source.get("r_id") or ""
+            if not (key or rid) or key in covered_keys or rid in covered_rids:
+                continue
+            claim = occurrence.get("statement") or occurrence.get("marker") or ""
+            marker = (key, rid, claim)
+            if marker in seen:
+                continue
+            seen.add(marker)
+            records.append({"id": occurrence.get("id", ""), "source": occurrence.get("marker", ""),
+                            "source_key": key, "r_id": rid, "claim": claim,
+                            "evidence": source.get("contribution") or source.get("evidence") or ""})
+    findings["misrepresented"] = records
     return findings
 
 
@@ -219,8 +256,10 @@ def render(root, samples=3, keys=()):
             required_samples=samples)
         panel_findings = load(assembled)
         direct = load(findings_path)
-        merged = merge_panel_findings(panel_findings, direct)
+        merged = merge_panel_findings(panel_findings, direct,
+                                      authoritative=bool(samples and samples > 1))
         merged = apply_reserve_records(work, merged)
+        merged = ensure_source_level_records(merged)
         write_json(findings_path, merged)
         rendered = subprocess.run(
             [sys.executable, "-I", str(HERE / "render_review.py"),

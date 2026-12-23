@@ -72,7 +72,8 @@ def sample_records(work, claim_id):
 
 
 _SAMPLE_CATEGORY = {"Supports": "supports", "Qualified or Mixed": "qualified",
-                    "Contradicts": "contradicts", "Not Judged": "undecided"}
+                    "Contradicts": "contradicts", "Not Supported": "not_supported",
+                    "Not Judged": "undecided"}
 
 
 def majority_judgment(judgments):
@@ -99,7 +100,8 @@ def majority_judgment(judgments):
             for other, _count in ranked[1:]):
         return "Not Judged", "samples split in opposite directions"
     return {"supports": "Supports", "qualified": "Qualified or Mixed",
-            "contradicts": "Contradicts", "undecided": "Not Judged"}[category], (
+            "contradicts": "Contradicts", "not_supported": "Not Supported",
+            "undecided": "Not Judged"}[category], (
         "majority " + "/".join(f"{name} {count}" for name, count in ranked))
 
 
