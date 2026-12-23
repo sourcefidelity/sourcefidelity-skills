@@ -154,6 +154,7 @@ from sourcefidelity_core import pdf_layout_audit as core_pdf_layout_audit  # noq
 from sourcefidelity_core import aggregate_claims as core_aggregate_claims  # noqa: E402
 from sourcefidelity_core import reserve_search as core_reserve_search  # noqa: E402
 from sourcefidelity_core import efficiency_metrics as core_efficiency_metrics  # noqa: E402
+from sourcefidelity_core import app_metrics_adapter as core_app_metrics_adapter  # noqa: E402
 from sourcefidelity_core import internal_consistency as core_internal_consistency  # noqa: E402
 from sourcefidelity_core import apa_title_case as core_apa_title_case  # noqa: E402
 from sourcefidelity_core import provider_conflict_audit as core_provider_conflict_audit  # noqa: E402
@@ -14312,6 +14313,38 @@ class SessionMetricsExtractionTests(unittest.TestCase):
         self.assertEqual(result["max_request_tokens"], 1000)
         self.assertEqual(result["wall_seconds"], 5.0)
         self.assertAlmostEqual(result["cost_usd"], (300 * 0.15 + 1700 * 0.003 + 30 * 0.6) / 1e6, places=6)
+
+
+
+class AppMetricsAdapterTests(unittest.TestCase):
+    """R198: app single-run report maps to a benchmark row without zero-filling."""
+
+    def test_single_run_report_is_mapped_with_stage_breakdown(self):
+        report = {
+            "estimated_cost_usd": 0.12, "wall_seconds": 301.5,
+            "processing_stages": [{"stage": "extract", "wall_seconds": 2.0,
+                                   "llm_calls": 0, "total_tokens": 0,
+                                   "missing_usage_calls": 0}],
+            "llm_by_model": [{"model": "m", "calls": 10, "prompt_tokens": 1000,
+                              "completion_tokens": 200, "prompt_cache_hit_tokens": 400,
+                              "prompt_cache_miss_tokens": 600}]}
+        result = core_app_metrics_adapter.from_app_report(
+            report, paper_id="P1", model="m", pricing="p", cache_state="cold")
+        row = result["row"]
+        self.assertEqual(row["prompt_tokens"], 1000)
+        self.assertEqual(row["cached_tokens"], 400)
+        self.assertEqual(row["completion_tokens"], 200)
+        self.assertEqual(row["model_calls"], 10)
+        self.assertEqual(row["stage_breakdown"][0]["stage"], "extract")
+        self.assertIn("max_request_tokens", result["missing_fields"])
+        self.assertIsNone(row["max_request_tokens"])
+
+    def test_partial_cost_is_flagged(self):
+        result = core_app_metrics_adapter.from_app_report(
+            {"estimated_cost_usd": 1.0, "cost_estimate_partial": True,
+             "llm_by_model": []})
+        self.assertTrue(result["partial"])
+        self.assertTrue(any("partial" in note for note in result["notes"]))
 
 
 if __name__ == "__main__":
