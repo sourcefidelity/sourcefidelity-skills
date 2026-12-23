@@ -14260,5 +14260,25 @@ class StructuredVerificationTests(unittest.TestCase):
         self.assertEqual(uncovered["status"], "not_covered_by_profile")
 
 
+
+class BoundedRunReportTests(unittest.TestCase):
+    """R199: bounded run reports non-null tokens, cost, time and gate."""
+
+    def test_report_has_projection_metrics_and_never_claims_default(self):
+        import bounded_run_report as brr
+        messages = [{"role": "user", "content": "review"},
+                    {"role": "tool", "tool_call_id": "c1",
+                     "content": "source window " * 1000}]
+        report = brr.build(messages, {"input_per_million": 1.0, "output_per_million": 2.0},
+                           completion_tokens=100, cached_tokens=10, wall_seconds=90,
+                           model_calls=2, tool_seconds=4)
+        self.assertTrue(report["valid"])
+        for field in ("prompt_tokens", "completion_tokens", "cached_tokens", "cost_usd",
+                      "wall_seconds", "max_request_tokens", "model_calls", "tool_seconds"):
+            self.assertIsNotNone(report[field])
+        self.assertGreater(report["projection"]["reduction_tokens"], 0)
+        self.assertEqual(report["adoption"]["mode"], "opt_in")
+
+
 if __name__ == "__main__":
     unittest.main()
