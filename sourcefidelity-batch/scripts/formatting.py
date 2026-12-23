@@ -147,10 +147,13 @@ def _title_entries(findings):
                 if len(title) < 2 or _NONWORK_TITLE_SHAPE.search(title):
                     continue
                 row = entries.setdefault(title.casefold(), {
-                    "title": title, "trusted": False, "work_descriptor": False})
+                    "title": title, "trusted": False, "work_descriptor": False,
+                    "has_year": False})
                 row["trusted"] = row["trusted"] or analyzed
                 row["work_descriptor"] = row["work_descriptor"] or bool(
                     _WORK_DESCRIPTOR.search(descriptor))
+                row["has_year"] = row["has_year"] or bool(
+                    re.search(r"\(\s*(?:19|20)\d{2}\b", raw))
     return list(entries.values())
 
 
@@ -198,7 +201,7 @@ def _nonwork_name_occurrence(entry, text, start, end):
 
 def _passing_context_ok(entry, context):
     """Passing mentions need a work cue unless their descriptor says work type."""
-    if entry.get("trusted") or entry.get("work_descriptor"):
+    if entry.get("trusted") or entry.get("work_descriptor") or entry.get("has_year"):
         return True
     return _individual_cue(context)
 
