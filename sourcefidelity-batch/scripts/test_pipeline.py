@@ -157,6 +157,7 @@ from sourcefidelity_core import efficiency_metrics as core_efficiency_metrics  #
 from sourcefidelity_core import internal_consistency as core_internal_consistency  # noqa: E402
 from sourcefidelity_core import provider_conflict_audit as core_provider_conflict_audit  # noqa: E402
 from sourcefidelity_core import claim_profiles as core_claim_profiles  # noqa: E402
+from sourcefidelity_core import structured_verification as core_structured_verification  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -14165,6 +14166,58 @@ class ClaimProfileTests(unittest.TestCase):
             "The film earned $100 million.", subject="Media", language="zh")
         self.assertTrue(result["language_supported"])
         self.assertEqual(result["language"], "zh")
+
+
+
+class StructuredVerificationTests(unittest.TestCase):
+    """R132: structured claim types, adapters and conservative statuses."""
+
+    def test_claim_classification_and_adapter_routing(self):
+        self.assertEqual(core_structured_verification.classify_claim(
+            "The clinical trial measured protein levels."), "scientific")
+        self.assertIn("clinicaltrials_gov",
+                      core_structured_verification.adapters_for("scientific"))
+        self.assertEqual(core_structured_verification.classify_claim(
+            "The company's revenue was $4 million."), "corporate_financial")
+
+    def test_matching_record_and_reviewed_conflict(self):
+        match = core_structured_verification.verify(
+            "The film earned $100 million in 2020.",
+            [{"fields": {"entity": "film", "period": "2020", "value": "100", "unit": "million"},
+              "claim_fields": {"entity": "the film", "period": "2020", "value": "100", "unit": "million"}}],
+            claim_type="numeric_statistical")
+        self.assertEqual(match["status"], "matches_authoritative")
+        conflict = core_structured_verification.verify(
+            "The film earned $100 million in 2020.",
+            [{"fields": {"entity": "film", "period": "2020", "value": "200", "unit": "million"},
+              "claim_fields": {"entity": "the film", "period": "2020", "value": "100", "unit": "million"}}],
+            claim_type="numeric_statistical", reviewed=True)
+        self.assertEqual(conflict["status"], "conflicts_authoritative")
+        self.assertTrue(conflict["flag"])
+        unreviewed = core_structured_verification.verify(
+            "The film earned $100 million in 2020.",
+            [{"fields": {"entity": "film", "period": "2020", "value": "200", "unit": "million"},
+              "claim_fields": {"entity": "the film", "period": "2020", "value": "100", "unit": "million"}}],
+            claim_type="numeric_statistical")
+        self.assertFalse(unreviewed["flag"])
+
+    def test_no_record_and_ambiguous_record_are_not_negative_verdicts(self):
+        none = core_structured_verification.verify(
+            "GDP rose 3% in 2020.", [], claim_type="numeric_statistical")
+        self.assertEqual(none["status"], "no_authoritative_record")
+        self.assertIn("not evidence of falsity", none["reason"])
+        ambiguous = core_structured_verification.verify(
+            "GDP rose 3% in 2020.", [{"fields": {}}, {"fields": {}}],
+            claim_type="numeric_statistical")
+        self.assertEqual(ambiguous["status"], "ambiguous_record")
+
+    def test_definitional_and_uncovered_claims_route_to_expert_or_profile(self):
+        definition = core_structured_verification.verify(
+            "A franchise is defined as a brand.", [])
+        self.assertEqual(definition["status"], "requires_domain_expert")
+        uncovered = core_structured_verification.verify(
+            "Something happened once.", [], claim_type="unclassified")
+        self.assertEqual(uncovered["status"], "not_covered_by_profile")
 
 
 if __name__ == "__main__":
