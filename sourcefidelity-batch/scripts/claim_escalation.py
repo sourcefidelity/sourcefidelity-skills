@@ -32,11 +32,15 @@ from sourcefidelity_core import claim_assessment as core  # noqa: E402
 
 INSTRUCTION = (
     "Re-adjudicate this claim independently using the original request packet. "
-    "The first-pass verdict was Not Judged. Apply the calibrated boundaries: "
-    "Supports includes close paraphrase and reasonable generalisation; Qualified "
-    "or Mixed means part of the claim is supported but a material element is "
-    "omitted, overstated or only partly supported; Not Supported is for absent "
-    "support or a reported viewpoint presented as the author's own; Contradicts "
+    "The first pass was not a clean Supports verdict. Apply the calibrated "
+    "boundaries carefully: Supports includes close paraphrase and reasonable "
+    "generalisation; do not downgrade merely because the source uses different "
+    "wording, adds context, or does not repeat a generic framing word or an exact "
+    "quantitative phrase. Qualified or Mixed means the passage supports part of "
+    "the claim but a material element is omitted, overstated or only partly "
+    "supported — use it when there is meaningful partial support rather than "
+    "Not Supported. Not Supported is for a claim whose central proposition lacks "
+    "support, or a reported viewpoint presented as the author's own. Contradicts "
     "requires affirmative contrary evidence. Use the request's evidence-offset "
     "rules and return one response bound to the original packet."
 )
