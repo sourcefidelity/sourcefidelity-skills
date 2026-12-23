@@ -32,7 +32,7 @@ def _events(path):
             continue
 
 
-def metrics_from_sessions(paths, pricing=None):
+def metrics_from_sessions(paths, pricing=None, max_calls=None):
     """Sum assistant usage, calls, request max and global wall span."""
     pricing = pricing or DEFAULT_PRICING
     input_tokens = output_tokens = cache_tokens = cache_write_tokens = 0
@@ -40,6 +40,8 @@ def metrics_from_sessions(paths, pricing=None):
     starts, ends, models = [], [], set()
     for path in paths:
         for event in _events(path):
+            if max_calls and calls >= int(max_calls):
+                break
             if event.get("type") == "session" and event.get("createdAt"):
                 starts.append(int(event["createdAt"]))
             if event.get("time"):
@@ -84,12 +86,14 @@ def main(argv=None):
     ap.add_argument("--pricing", default="",
                     help="JSON pricing object; defaults to recorded 2026-11-17 rates")
     ap.add_argument("--out", default="")
+    ap.add_argument("--max-calls", type=int, default=0,
+                    help="stop after this many assistant usage events (e.g. first review phase)")
     args = ap.parse_args(argv)
     paths = []
     for pattern in args.sessions:
         paths.extend(sorted(glob.glob(pattern) or [pattern]))
     pricing = json.load(open(args.pricing, encoding="utf-8")) if args.pricing else None
-    result = metrics_from_sessions(paths, pricing)
+    result = metrics_from_sessions(paths, pricing, args.max_calls or None)
     text = json.dumps(result, indent=1)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as handle:

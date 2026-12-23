@@ -14338,6 +14338,24 @@ class SessionMetricsExtractionTests(unittest.TestCase):
         self.assertEqual(result["wall_seconds"], 5.0)
         self.assertAlmostEqual(result["cost_usd"], (300 * 0.15 + 1700 * 0.003 + 30 * 0.6) / 1e6, places=6)
 
+    def test_max_calls_selects_first_complete_review_phase(self):
+        import extract_session_metrics as esm
+        events = [{"type": "session", "createdAt": 1000}]
+        for index in range(3):
+            events.append({"type": "assistant/message", "time": 1000 + index * 1000,
+                           "data": {"usage": {"inputTokens": 100 * (index + 1),
+                                               "outputTokens": 10,
+                                               "cacheReadTokens": 0}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "s.jsonl")
+            with open(path, "w", encoding="utf-8") as handle:
+                for event in events:
+                    handle.write(json.dumps(event) + "\n")
+            result = esm.metrics_from_sessions([path], max_calls=2)
+        self.assertEqual(result["prompt_tokens"], 300)
+        self.assertEqual(result["model_calls"], 2)
+        self.assertEqual(result["wall_seconds"], 1.0)
+
 
 
 class AppMetricsAdapterTests(unittest.TestCase):
