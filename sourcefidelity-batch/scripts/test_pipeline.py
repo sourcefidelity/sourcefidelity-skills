@@ -155,6 +155,7 @@ from sourcefidelity_core import aggregate_claims as core_aggregate_claims  # noq
 from sourcefidelity_core import reserve_search as core_reserve_search  # noqa: E402
 from sourcefidelity_core import efficiency_metrics as core_efficiency_metrics  # noqa: E402
 from sourcefidelity_core import internal_consistency as core_internal_consistency  # noqa: E402
+from sourcefidelity_core import provider_conflict_audit as core_provider_conflict_audit  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -14094,6 +14095,44 @@ class InternalConsistencyTests(unittest.TestCase):
     def test_non_numeric_claim_is_not_checkable(self):
         result = core_internal_consistency.check("The film is effective.", [])
         self.assertEqual(result["status"], "not_checkable")
+
+
+
+class ProviderConflictAuditTests(unittest.TestCase):
+    """R137: catalogue conflicts are audited, never auto-removed."""
+
+    def test_catalogue_conflict_with_adequate_copy(self):
+        row = core_provider_conflict_audit.assess({
+            "kind_conflict": ["kind: cited chapter, provider book"],
+            "extraction": "/tmp/source.txt", "supplied_file": "/tmp/source.pdf",
+            "work_kind": "chapter_authored_book"})
+        self.assertEqual(row["status"], "catalogue_conflict_with_adequate_supplied_copy")
+        self.assertFalse(row["remove_finding"])
+        self.assertEqual(row["evidence_tier"], "catalogue_only")
+
+    def test_single_catalogue_conflict_without_copy_is_unresolved(self):
+        row = core_provider_conflict_audit.assess({
+            "kind_conflict": ["pages: cited 3-22, provider 3-25"],
+            "work_kind": "article"})
+        self.assertEqual(row["status"], "single_catalogue_conflict_unresolved")
+        self.assertFalse(row["adequate_supplied_copy"])
+
+    def test_authoritative_contradiction_remains_a_finding(self):
+        row = core_provider_conflict_audit.assess({
+            "kind_conflict": ["DOI resolves to a different work"],
+            "extraction": "/tmp/source.txt", "supplied_file": "/tmp/source.pdf",
+            "identity_status": "supplied_confirmed"})
+        self.assertEqual(row["status"], "confirmed_contradiction")
+        self.assertFalse(row["remove_finding"])
+
+    def test_audit_counts_and_edition_relation(self):
+        report = core_provider_conflict_audit.audit({
+            "a": {"kind_conflict": ["kind: cited book, provider chapter"],
+                  "extraction": "x", "supplied_file": "y",
+                  "year": "2019", "provider_year": "2021"},
+            "b": {"kind_conflict": ["pages: cited 1-2, provider 3-4"]}})
+        self.assertEqual(report["counts"]["conflicts"], 2)
+        self.assertEqual(report["rows"][0]["edition_relation"], "different_edition")
 
 
 if __name__ == "__main__":
