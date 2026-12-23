@@ -32,6 +32,7 @@ for path in (HERE, REVIEW, SHARED):
 import assess_claims  # noqa: E402
 import batch_paths  # noqa: E402
 import render_review  # noqa: E402
+from sourcefidelity_core import bounded_request  # noqa: E402
 from sourcefidelity_core import claim_assessment as core  # noqa: E402
 
 
@@ -239,7 +240,61 @@ def record(root, samples=3, keys=()):
     return 0
 
 
-def render(root, samples=3, keys=()):
+def single_record(root, keys=()):
+    """R205: record one non-panel response per claim as a standard claim record."""
+    summary = {}
+    for folder in papers(root, keys):
+        pid = folder.name
+        work = Path(root) / "_work" / pid
+        requests = work / "panel-requests"
+        responses = work / "single-responses"
+        recorded = []
+        for request in sorted(requests.glob("*.request.json")):
+            cid = request.name[:-len(".request.json")]
+            source = responses / (cid + ".response.json")
+            if not source.exists():
+                continue
+            try:
+                packet = bounded_request.decode(request.read_bytes())
+                response = assess_claims.bounded_response(source)
+                core.response_evidence(packet, response)
+                assess_claims.write_record(assess_claims.claim_record(work, cid), response)
+            except (OSError, ValueError):
+                continue
+            recorded.append(cid)
+        write_json(work / "single-records.json", {
+            "schema": "claim-single-v1", "paper": pid,
+            "recorded": recorded, "required_samples": 0})
+        summary[pid] = {"recorded": len(recorded), "responses": str(responses)}
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    return 0
+
+
+def apply_escalation_records(work, findings):
+    """R205: replace a failed/abstained first verdict with an adjudicated verdict."""
+    paths = sorted((Path(work) / "escalation-records").glob("*.json"))
+    if not paths:
+        return findings
+    by_id = {item.get("id"): item for item in findings.get("occurrences", []) or []
+             if isinstance(item, dict)}
+    for path in paths:
+        record = load(path)
+        item = by_id.get(record.get("occurrence_id"))
+        if item is None:
+            continue
+        judgment = record.get("judgment")
+        if judgment not in core.VERDICTS:
+            continue
+        item["escalation_prior_judgment"] = record.get("prior_judgment") or item.get("judgment")
+        item["judgment"] = judgment
+        item["sources"] = record.get("sources") or []
+        item["note"] = "Escalated adjudication: " + str(record.get("reason") or "")
+        item["not_judged_reason"] = ""
+        item["escalated"] = True
+    return findings
+
+
+def render(root, samples=3, keys=(), authoritative=None):
     summary = {}
     for folder in papers(root, keys):
         pid = folder.name
@@ -256,9 +311,12 @@ def render(root, samples=3, keys=()):
             required_samples=samples)
         panel_findings = load(assembled)
         direct = load(findings_path)
+        if authoritative is None:
+            authoritative = bool(samples and samples > 1)
         merged = merge_panel_findings(panel_findings, direct,
-                                      authoritative=bool(samples and samples > 1))
+                                      authoritative=authoritative)
         merged = apply_reserve_records(work, merged)
+        merged = apply_escalation_records(work, merged)
         merged = ensure_source_level_records(merged)
         write_json(findings_path, merged)
         rendered = subprocess.run(
@@ -283,9 +341,12 @@ def main(argv=None):
     parser.add_argument("--batch", required=True)
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--keys", default="")
+    parser.add_argument("--authoritative", action="store_true",
+                        help="single-pass/escalated panel supersedes direct judgments")
     modes = parser.add_subparsers(dest="mode", required=True)
     modes.add_parser("emit")
     modes.add_parser("record")
+    modes.add_parser("single")
     modes.add_parser("render")
     args = parser.parse_args(argv)
     keys = tuple(args.keys.split(",")) if args.keys else ()
@@ -293,7 +354,10 @@ def main(argv=None):
         return emit(args.batch, keys)
     if args.mode == "record":
         return record(args.batch, args.samples, keys)
-    return render(args.batch, args.samples, keys)
+    if args.mode == "single":
+        return single_record(args.batch, keys)
+    return render(args.batch, args.samples, keys,
+                  authoritative=args.authoritative or None)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""R205 escalation pass for Not Judged single-pass claims.
+
+    claim_escalation.py --batch ROOT [--keys P1] emit
+    claim_escalation.py --batch ROOT [--keys P1] record
+    claim_escalation.py --batch ROOT [--keys P1] apply
+
+`emit` writes the original packet, the first-pass response and a calibrated
+instruction under `_work/<paper>/escalation-requests/`. The host answers at
+`escalation-responses/<claim_id>.response.json`; `record` validates it against
+the original packet and writes `escalation-records/`. `claim_panel.render`
+applies those records to occurrences.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SKILLS = HERE.parents[1]
+REVIEW = SKILLS / "sourcefidelity-review" / "scripts"
+SHARED = SKILLS / "sourcefidelity-shared"
+for path in (HERE, REVIEW, SHARED):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+import assess_claims  # noqa: E402
+import claim_panel  # noqa: E402
+from sourcefidelity_core import bounded_request  # noqa: E402
+from sourcefidelity_core import claim_assessment as core  # noqa: E402
+
+INSTRUCTION = (
+    "Re-adjudicate this claim independently using the original request packet. "
+    "The first-pass verdict was Not Judged. Apply the calibrated boundaries: "
+    "Supports includes close paraphrase and reasonable generalisation; Qualified "
+    "or Mixed means part of the claim is supported but a material element is "
+    "omitted, overstated or only partly supported; Not Supported is for absent "
+    "support or a reported viewpoint presented as the author's own; Contradicts "
+    "requires affirmative contrary evidence. Use the request's evidence-offset "
+    "rules and return one response bound to the original packet."
+)
+
+
+def _targets(root, keys, policy="not-judged"):
+    for folder in claim_panel.papers(root, keys):
+        pid = folder.name
+        work, inventory, task, plan, prepared = claim_panel._prepared(root, pid)
+        findings = claim_panel.load(folder / "findings.json")
+        occurrences = {item.get("id"): item for item in findings.get("occurrences", []) or []}
+        for cid, oid, packet, limitation in prepared:
+            item = occurrences.get(oid)
+            if item is None:
+                continue
+            if policy == "non-supports":
+                if item.get("judgment") in ("Supports",):
+                    continue
+            else:
+                if item.get("judgment") != "Not Judged":
+                    continue
+                if item.get("not_judged_reason") not in ("model_abstained", "samples_split"):
+                    continue
+            if packet is None:
+                continue
+            yield folder, work, cid, oid, packet, item
+
+
+def emit(root, keys=(), policy="not-judged"):
+    summary = {}
+    for folder, work, cid, oid, packet, item in _targets(root, keys, policy):
+        prior_path = assess_claims.claim_record(work, cid)
+        if not prior_path.exists():
+            continue
+        request_path = work / "panel-requests" / (cid + ".request.json")
+        if not request_path.exists():
+            continue
+        envelope = json.loads(request_path.read_text(encoding="utf-8"))
+        prior = json.loads(prior_path.read_text(encoding="utf-8"))
+        target = work / "escalation-requests" / (cid + ".request.json")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({
+            "schema": "claim-escalation-v1", "claim_id": cid,
+            "occurrence_id": oid, "packet": envelope,
+            "prior_judgment": item.get("judgment"), "prior_reason": prior.get("reason", ""),
+            "prior_response": prior, "instruction": INSTRUCTION,
+        }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        summary.setdefault(folder.name, []).append(cid)
+    print(json.dumps({"escalations": summary}, ensure_ascii=False, indent=1))
+    return 0
+
+
+def record(root, keys=()):
+    summary = {}
+    for folder in claim_panel.papers(root, keys):
+        pid = folder.name
+        work = Path(root) / "_work" / pid
+        recorded = []
+        for request in sorted((work / "escalation-requests").glob("*.request.json")):
+            cid = request.name[:-len(".request.json")]
+            source = work / "escalation-responses" / (cid + ".response.json")
+            if not source.exists():
+                continue
+            try:
+                payload = json.loads(request.read_text(encoding="utf-8"))
+                packet = bounded_request.decode(
+                    json.dumps(payload["packet"], ensure_ascii=False).encode("utf-8"))
+                response = assess_claims.bounded_response(source)
+                sources = core.response_evidence(packet, response)
+            except (OSError, ValueError, KeyError):
+                continue
+            claim_panel.write_json(work / "escalation-records" / (cid + ".json"), {
+                "claim_id": cid, "occurrence_id": payload.get("occurrence_id", ""),
+                "prior_judgment": payload.get("prior_judgment", ""),
+                "judgment": response.get("judgment", ""),
+                "reason": response.get("reason", ""), "sources": sources})
+            recorded.append(cid)
+        summary[pid] = {"recorded": recorded}
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    return 0
+
+
+def apply(root, keys=()):
+    summary = {}
+    for folder in claim_panel.papers(root, keys):
+        work = Path(root) / "_work" / folder.name
+        fp = folder / "findings.json"
+        findings = claim_panel.load(fp)
+        findings = claim_panel.apply_escalation_records(work, findings)
+        claim_panel.write_json(fp, findings)
+        claim_panel.write_json(work / "findings.json", findings)
+        summary[folder.name] = sum(1 for item in findings.get("occurrences", [])
+                                   if item.get("escalated"))
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--batch", required=True)
+    parser.add_argument("--keys", default="")
+    parser.add_argument("--policy", choices=("not-judged", "non-supports"),
+                        default="not-judged")
+    parser.add_argument("mode", choices=("emit", "record", "apply"))
+    args = parser.parse_args(argv)
+    keys = tuple(args.keys.split(",")) if args.keys else ()
+    if args.mode == "emit":
+        return emit(args.batch, keys, args.policy)
+    return {"record": record, "apply": apply}[args.mode](args.batch, keys)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

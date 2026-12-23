@@ -5963,6 +5963,25 @@ class BatchClaimPanelTests(unittest.TestCase):
         self.assertEqual(len(samples), 3)
 
 
+class ReferenceDossierTests(unittest.TestCase):
+    def test_dossier_contains_paragraphs_references_and_occurrences(self):
+        import reference_dossier as rd
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (root / "P1").mkdir()
+            (work / "candidates.json").write_text(json.dumps({"paragraphs": [{"id": "P1", "text": "Hello."}]}))
+            (work / "task.json").write_text(json.dumps({"sources": {}}))
+            (root / "source_registry.json").write_text(json.dumps({"works": {}}))
+            (root / "P1" / "inventory.json").write_text(json.dumps({"references": [{"id": "R1", "verbatim": "Smith."}]}))
+            (root / "P1" / "findings.json").write_text(json.dumps({"occurrences": [{"id": "C1", "statement": "Hello."}], "uncited": []}))
+            dossier = rd.build(root, "P1")
+            self.assertEqual(dossier["paper_paragraphs"][0]["id"], "P1")
+            self.assertEqual(dossier["references"][0]["verbatim"], "Smith.")
+            self.assertEqual(dossier["occurrences"][0]["id"], "C1")
+
+
 class ReviewSupplementTests(unittest.TestCase):
     """R205: merge reference/uncited completeness annotations and reconcile counts."""
 
@@ -5989,6 +6008,8 @@ class ReviewSupplementTests(unittest.TestCase):
 
 
 class SourceLevelRecordTests(unittest.TestCase):
+    _fixture = BatchClaimPanelTests._fixture
+
     """R205: a Not Supported bounded claim gets its source-level record."""
 
     def test_not_supported_claim_creates_misrepresented_record(self):
@@ -6000,6 +6021,24 @@ class SourceLevelRecordTests(unittest.TestCase):
         result = cpanel.ensure_source_level_records(findings)
         self.assertEqual(len(result["misrepresented"]), 1)
         self.assertEqual(result["misrepresented"][0]["source_key"], "middleton")
+
+
+    def test_single_record_accepts_one_bound_response(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root)
+            cpanel.emit(str(root))
+            request = root / "_work" / "P1" / "panel-requests" / "C1.1.request.json"
+            packet = json.loads(request.read_bytes())
+            responses = root / "_work" / "P1" / "single-responses"
+            responses.mkdir()
+            (responses / "C1.1.response.json").write_text(json.dumps({
+                "packet_sha256": packet["packet_sha256"], "judgment": "Not Judged",
+                "reason": "fixture abstention", "evidence": []}), encoding="utf-8")
+            cpanel.single_record(str(root))
+            self.assertTrue((root / "_work" / "P1" / "claim-records" /
+                             "C1.1.json").exists())
+
 
 
 class PanelAuthoritativeMergeTests(unittest.TestCase):
@@ -6015,6 +6054,21 @@ class PanelAuthoritativeMergeTests(unittest.TestCase):
         by_id = {item["id"]: item for item in merged["occurrences"]}
         self.assertEqual(by_id["C1"]["judgment"], "Supports")
         self.assertEqual(by_id["C2"]["judgment"], "Not Judged")
+
+
+    def test_escalation_record_replaces_abstention(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "_work" / "P1"
+            records = work / "escalation-records"
+            records.mkdir(parents=True)
+            (records / "C2.1.json").write_text(json.dumps({
+                "claim_id": "C2.1", "occurrence_id": "C2",
+                "prior_judgment": "Not Judged", "judgment": "Qualified or Mixed",
+                "reason": "reserve adjudication", "sources": []}), encoding="utf-8")
+            findings = {"occurrences": [{"id": "C2", "judgment": "Not Judged"}]}
+            result = cpanel.apply_escalation_records(work, findings)
+            self.assertEqual(result["occurrences"][0]["judgment"], "Qualified or Mixed")
+            self.assertTrue(result["occurrences"][0]["escalated"])
 
 
 class ClaimReserveApplyTests(unittest.TestCase):
