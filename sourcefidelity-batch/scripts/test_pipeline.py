@@ -14088,6 +14088,18 @@ class EfficiencyMetricsTests(unittest.TestCase):
         self.assertTrue(quality["bibliography_complete"])
         self.assertEqual(quality["gold_total"], 20)
 
+    def test_verdict_stability_compares_two_findings_files(self):
+        left = {"occurrences": [{"id": "C1", "judgment": "Supports"},
+                                {"id": "C2", "judgment": "Supports"}]}
+        same = {"occurrences": [{"id": "C1", "judgment": "Supports"},
+                                {"id": "C2", "judgment": "Qualified or Mixed"}]}
+        unstable = {"occurrences": [{"id": "C1", "judgment": "Qualified or Mixed"},
+                                    {"id": "C2", "judgment": "Qualified or Mixed"}]}
+        self.assertTrue(core_efficiency_metrics.verdict_stability(left, same)["stable"])
+        result = core_efficiency_metrics.verdict_stability(left, unstable)
+        self.assertFalse(result["stable"])
+        self.assertEqual(result["difference_count"], 2)
+
 
 class BenchmarkCompareCliTests(unittest.TestCase):
     """R198: reproducible matched table from supplied metric files."""

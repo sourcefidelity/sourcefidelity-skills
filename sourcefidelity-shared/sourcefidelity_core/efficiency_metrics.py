@@ -80,3 +80,18 @@ def quality_from_benchmark(result):
             "bibliography_complete": complete,
             "counts": {key: counts.get(key) for key in ("A", "B", "HL")},
             "ok": bool(result.get("ok"))}
+
+
+def verdict_stability(left, right):
+    """R205: compare two findings files; within one differing verdict is stable."""
+    def by_id(findings):
+        return {item.get("id"): item.get("judgment")
+                for item in (findings or {}).get("occurrences", []) or []
+                if isinstance(item, dict) and item.get("id")}
+    a, b = by_id(left), by_id(right)
+    ids = sorted(set(a) | set(b))
+    differences = [{"id": oid, "left": a.get(oid), "right": b.get(oid)}
+                   for oid in ids if a.get(oid) != b.get(oid)]
+    return {"schema": VERSION, "compared": len(ids),
+            "differences": differences, "difference_count": len(differences),
+            "stable": len(differences) <= 1}
