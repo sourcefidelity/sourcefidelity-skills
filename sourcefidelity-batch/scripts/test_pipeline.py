@@ -14079,6 +14079,15 @@ class EfficiencyMetricsTests(unittest.TestCase):
         self.assertTrue(bad["failed"])
 
 
+    def test_quality_result_maps_to_adoption_inputs(self):
+        quality = core_efficiency_metrics.quality_from_benchmark({
+            "verdicts": {"agree": 18, "total": 20},
+            "counts": {"A": {"ok": True}, "B": {"ok": True}, "HL": {"ok": True}},
+            "ok": True})
+        self.assertEqual(quality["gold_verdicts"], 18)
+        self.assertTrue(quality["bibliography_complete"])
+        self.assertEqual(quality["gold_total"], 20)
+
 
 class BenchmarkCompareCliTests(unittest.TestCase):
     """R198: reproducible matched table from supplied metric files."""
@@ -14387,6 +14396,75 @@ class AppMetricsAdapterTests(unittest.TestCase):
              "llm_by_model": []})
         self.assertTrue(result["partial"])
         self.assertTrue(any("partial" in note for note in result["notes"]))
+
+
+
+class ReserveClaimPacketTests(unittest.TestCase):
+    """R205: borderline bounded claims get one reserve-evidence packet."""
+
+    def _packet(self, tmp):
+        text = ("=== PDF p1 | printed p1 | native ===\n"
+                "The directive creates a single market for media services.\n\n"
+                "=== PDF p2 | printed p2 | native ===\n"
+                "The Commission recommended extending broadcasting rights within the Community.")
+        extraction = os.path.join(tmp, "source.txt")
+        with open(extraction, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        task = {
+            "candidates": {"citations": [{"id": "X1", "marker": "(Smith, 2020)",
+                                           "paragraph_id": "P1"}],
+                           "references": [{"id": "R1", "verbatim": "Smith, A. (2020). Work."}]},
+            "sources": {"R1": {"source_key": "smith", "identity_status": "supplied_confirmed",
+                                "supplied_file": extraction, "extraction": extraction}},
+            "windows": {"X1": [{"window_id": "X1:R1:1",
+                                "text": "The directive creates a single market for media services.",
+                                "printed_page": 1, "source_key": "smith", "r_id": "R1"}]},
+        }
+        statement = "The directive creates a single market for media services."
+        inventory = {
+            "occurrences": [{"id": "C1", "paragraph_id": "P1", "marker": "(Smith, 2020)",
+                             "statement": statement, "cited_r_ids": ["R1"]}],
+            "references": [{"id": "R1", "verbatim": "Smith, A. (2020). Work."}],
+            "dispositions": {"X1": "confirmed"},
+        }
+        packet, limitation = core_claim.packet_for(
+            task, inventory, inventory["occurrences"][0], "C1.1",
+            {"occurrence_id": "C1", "start": 0, "end": len(statement), "kind": "claim"})
+        return task, inventory, packet
+
+    def test_reserve_packet_uses_unused_fulltext_and_locator(self):
+        import tempfile as tempmod
+        with tempmod.TemporaryDirectory() as tmp:
+            task, inventory, packet = self._packet(tmp)
+            reserves = core_claim.reserve_passages(
+                task, inventory["occurrences"][0], packet)
+            self.assertTrue(reserves)
+            self.assertIn("broadcasting rights", reserves[0]["text"])
+            self.assertEqual(reserves[0]["locator"], "printed p. 2")
+            reserve, reason = core_claim.reserve_packet_for(
+                task, inventory, inventory["occurrences"][0], "C1.1",
+                {"occurrence_id": "C1", "start": 0,
+                 "end": len(inventory["occurrences"][0]["statement"]), "kind": "claim"},
+                packet)
+            self.assertEqual(reason, "")
+            self.assertTrue(reserve["reserve_search"])
+            self.assertEqual(reserve["reserve_of"], core_claim.digest(packet))
+            self.assertLessEqual(len(core_claim.request_bytes(reserve)), 4000)
+            decoded = bounded_request.decode(core_claim.request_bytes(reserve))
+            self.assertEqual(decoded["claim"], packet["claim"])
+
+    def test_borderline_only_gets_reserve_pass(self):
+        self.assertTrue(core_claim.needs_reserve("Qualified or Mixed"))
+        self.assertTrue(core_claim.needs_reserve("Not Judged"))
+        self.assertFalse(core_claim.needs_reserve("Supports"))
+        self.assertFalse(core_claim.needs_reserve("Contradicts"))
+
+    def test_rubric_states_calibrated_boundaries(self):
+        instruction = core_claim.INSTRUCTIONS
+        self.assertIn("Decision boundaries", instruction)
+        self.assertIn("close paraphrase", instruction)
+        self.assertIn("reported/competing viewpoint", instruction)
+        self.assertIn("Contradicts only for affirmative contrary evidence", instruction)
 
 
 if __name__ == "__main__":

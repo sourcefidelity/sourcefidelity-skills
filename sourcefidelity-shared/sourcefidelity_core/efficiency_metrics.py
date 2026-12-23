@@ -67,3 +67,16 @@ def adoption_bar(metrics):
         failed.append("runs differ by more than one verdict")
     return {"schema": VERSION, "eligible": not failed,
             "mode": "default" if not failed else "opt_in", "failed": failed}
+
+
+def quality_from_benchmark(result):
+    """Translate `scripts/benchmark_review.py --json` output into R60 inputs."""
+    result = result or {}
+    verdicts = result.get("verdicts") or {}
+    counts = result.get("counts") or {}
+    complete = all(bool((counts.get(key) or {}).get("ok")) for key in ("A", "B", "HL"))
+    return {"gold_verdicts": int(verdicts.get("agree") or 0),
+            "gold_total": int(verdicts.get("total") or 0),
+            "bibliography_complete": complete,
+            "counts": {key: counts.get(key) for key in ("A", "B", "HL")},
+            "ok": bool(result.get("ok"))}

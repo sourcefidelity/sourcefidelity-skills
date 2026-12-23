@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 
 from . import admissibility
 from . import identity_readiness
 from . import bounded_request
+from . import reserve_search
 
 VERSION = "claim-assessment-v1"
 MAX_PASSAGES = 3
@@ -28,7 +30,13 @@ INSTRUCTIONS = (
     "exact evidence for every substantive judgment. Use Not Judged with empty evidence when "
     "coverage is insufficient. Contradiction requires affirmative contrary evidence. Keep the "
     "reason under 400 characters and each contribution under 240 characters; do not restate the "
-    "source passage."
+    "source passage. Decision boundaries: Supports when the passages state every substantive "
+    "part of the claim, including close paraphrase or reasonable generalisation; extra context, "
+    "different wording or minor grammar/splicing differences do not downgrade. Qualified or "
+    "Mixed only when a material element is omitted, overstated or only partly supported; name "
+    "it. Not Supported when an element is absent, or a reported/competing viewpoint is presented "
+    "as the author's own emphasis. Contradicts only for affirmative contrary evidence, not for "
+    "mere absence."
 )
 QUOTES = {'“': '”', '"': '"', '‘': '’'}
 
@@ -126,6 +134,78 @@ def passages_for(task, inventory, occurrence):
                 if window.get("fallback"):
                     packet_passage["fallback"] = window["fallback"]
                 yield packet_passage
+
+
+_PAGE_MARK = re.compile(r"^=== PDF p(\d+) \| printed p([^|\n]*)\|[^\n]*$", re.M)
+
+
+def _locator_at(text, position):
+    matches = list(_PAGE_MARK.finditer(text, 0, max(0, position) + 1))
+    if not matches:
+        return ""
+    match = matches[-1]
+    printed = match.group(2).strip()
+    if printed:
+        return f"printed p. {printed}"
+    return f"PDF p. {match.group(1)}"
+
+
+def reserve_passages(task, occurrence, packet, limit=2):
+    """R205/R199: unselected full-text sentences for one more bounded pass."""
+    selected = [str(row.get("text") or "") for row in packet.get("passages", []) or []]
+    out = []
+    for rid in occurrence.get("cited_r_ids") or []:
+        source = (task.get("sources") or {}).get(rid) or {}
+        path = source.get("extraction") or source.get("open_text") or ""
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        clean = _PAGE_MARK.sub("", text)
+        for item in reserve_search.reserve_passages(clean, selected, limit=limit):
+            position = text.find(item["text"])
+            if position < 0:
+                position = item.get("start", 0)
+            out.append({
+                "passage_id": f"reserve:{rid}:{len(out) + 1}", "r_id": rid,
+                "source_key": source.get("source_key", rid),
+                "locator": _locator_at(text, position) or "reserve passage",
+                "text": item["text"], "reserve": True,
+            })
+            if len(out) >= limit:
+                return out
+    return out
+
+
+def needs_reserve(judgment):
+    """Only borderline or unresolved claim results earn a reserve pass."""
+    return judgment in ("Qualified or Mixed", "Not Judged")
+
+
+def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limit=2):
+    """Build one bounded reserve packet from unused full-text sentences, if any."""
+    if packet is None:
+        return None, "no first packet"
+    reserves = reserve_passages(task, occurrence, packet, limit=limit)
+    if not reserves:
+        return None, "no unused full-text passages remain"
+    reserve = {key: value for key, value in packet.items() if key != "passages"}
+    reserve["passages"] = []
+    for passage in reserves:
+        reserve["passages"].append(passage)
+        if len(request_bytes(reserve)) > MAX_REQUEST_BYTES:
+            reserve["passages"].pop()
+            continue
+        if len(reserve["passages"]) >= limit:
+            break
+    if not reserve["passages"]:
+        return None, "reserve passages exceed request budget"
+    reserve["reserve_of"] = digest(packet)
+    reserve["reserve_search"] = True
+    return reserve, ""
 
 
 def request_bytes(packet):
