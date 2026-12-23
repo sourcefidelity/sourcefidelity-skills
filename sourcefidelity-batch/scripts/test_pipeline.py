@@ -14105,6 +14105,30 @@ class BenchmarkCompareCliTests(unittest.TestCase):
         self.assertEqual(report["adoption"]["mode"], "opt_in")
 
 
+    def test_app_report_is_adapted_into_matched_comparison(self):
+        import benchmark_compare as bc
+        with tempfile.TemporaryDirectory() as tmp:
+            direct = {"paper_id": "P1", "model": "m", "pricing": "p", "cache_state": "cold",
+                      "prompt_tokens": 1000, "completion_tokens": 100, "cost_usd": 0.01,
+                      "wall_seconds": 60, "max_request_tokens": 500, "model_calls": 2}
+            paths = {}
+            for name, value in (("direct", direct), ("bounded", direct)):
+                paths[name] = os.path.join(tmp, name + ".json")
+                with open(paths[name], "w", encoding="utf-8") as handle:
+                    json.dump(value, handle)
+            app_report = {"estimated_cost_usd": 0.01, "wall_seconds": 60,
+                          "processing_stages": [], "llm_by_model": [{
+                              "model": "m", "calls": 2, "prompt_tokens": 1000,
+                              "completion_tokens": 100, "prompt_cache_hit_tokens": 0}]}
+            report_path = os.path.join(tmp, "app-report.json")
+            with open(report_path, "w", encoding="utf-8") as handle:
+                json.dump(app_report, handle)
+            result = bc.run("", paths["direct"], paths["bounded"],
+                            app_report_path=report_path)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["rows"]["app"]["prompt_tokens"], 1000)
+        self.assertIn("max_request_tokens", result["app_adapter"]["missing_fields"])
+
 
 class InternalConsistencyTests(unittest.TestCase):
     """R131: internal/cited consistency is a check, not a truth verdict."""
