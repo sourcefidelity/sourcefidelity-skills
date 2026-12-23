@@ -156,6 +156,7 @@ from sourcefidelity_core import reserve_search as core_reserve_search  # noqa: E
 from sourcefidelity_core import efficiency_metrics as core_efficiency_metrics  # noqa: E402
 from sourcefidelity_core import internal_consistency as core_internal_consistency  # noqa: E402
 from sourcefidelity_core import provider_conflict_audit as core_provider_conflict_audit  # noqa: E402
+from sourcefidelity_core import claim_profiles as core_claim_profiles  # noqa: E402
 from sourcefidelity_core import reading_gate as core_gate  # noqa: E402
 from sourcefidelity_core import reference_language as core_reference_language  # noqa: E402
 from sourcefidelity_core import source_index as core_source_index  # noqa: E402
@@ -14133,6 +14134,37 @@ class ProviderConflictAuditTests(unittest.TestCase):
             "b": {"kind_conflict": ["pages: cited 1-2, provider 3-4"]}})
         self.assertEqual(report["counts"]["conflicts"], 2)
         self.assertEqual(report["rows"][0]["edition_relation"], "different_edition")
+
+
+
+class ClaimProfileTests(unittest.TestCase):
+    """R133: subject/claim profile routing and explicit uncovered state."""
+
+    def test_media_profile_selected_from_subject_and_claim(self):
+        result = core_claim_profiles.assess(
+            "The film earned $100 million at the box office in 2020.",
+            subject="Film and media studies", department="Media")
+        self.assertEqual(result["profile"], "media")
+        self.assertEqual(result["status"], "covered")
+
+    def test_unknown_subject_falls_back_to_general(self):
+        result = core_claim_profiles.assess(
+            "The report was published in 2020.", subject="Miscellaneous")
+        self.assertEqual(result["profile"], "general")
+        self.assertEqual(result["status"], "covered")
+
+    def test_claim_not_covered_by_selected_profile_is_explicit(self):
+        result = core_claim_profiles.assess(
+            "The painting was acquired in 2020.", subject="Law and regulation")
+        self.assertEqual(result["profile"], "law")
+        self.assertEqual(result["status"], "not_covered_by_profile")
+        self.assertIn("never a negative verdict", result["note"])
+
+    def test_language_support_is_recorded(self):
+        result = core_claim_profiles.assess(
+            "The film earned $100 million.", subject="Media", language="zh")
+        self.assertTrue(result["language_supported"])
+        self.assertEqual(result["language"], "zh")
 
 
 if __name__ == "__main__":
