@@ -84,6 +84,8 @@ def validate(findings, inventory=None, task=None):
         fail(message)
     for message in findings_schema.validate_nested(findings):
         fail(message)
+    for message in findings_schema.validate_category_metadata(findings):
+        fail(message)
     for message in evaluative.validate_audit(findings):
         fail(message)
     if any(item.get("claim_coverage") for item in

@@ -49,6 +49,9 @@ def _issue_types(item, category):
     specific = {"A": "apa", "B": "academic_practice"}.get(category)
     if specific and item.get(specific):
         fields = (specific,)
+    elif category == "B":
+        # A B arm must carry a B issue; an APA list cannot silently stand in.
+        fields = ("issue_type", "issue_types", "flags", "academic_practice", "b_issue")
     else:
         fields = ("issue_type", "issue_types", "flags", "academic_practice", "apa")
     for field in fields:

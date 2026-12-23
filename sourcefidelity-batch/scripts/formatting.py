@@ -46,7 +46,8 @@ def norm(value):
 
 
 def title_variants(value):
-    text = re.sub(r"\s*\([^)]*\d{4}[^)]*\)", "", str(value or ""))
+    text = str(value or "").strip().strip("“”\"'‘’")
+    text = re.sub(r"\s*\([^)]*\d{4}[^)]*\)", "", text)
     text = re.sub(r"\s*\([^)]*\)\s*$", "", text).strip(" .,:;")
     if not text:
         return []
@@ -79,17 +80,154 @@ def _body_and_refs(data, heading):
             [] if idx is None else paragraphs[idx + 1:])
 
 
+_COMMON_TITLE_WORDS = {
+    "it", "her", "him", "his", "she", "he", "they", "them", "we", "us", "you", "me",
+    "up", "no", "so", "all", "one", "two", "new", "old", "man", "men", "life",
+    "love", "war", "home", "room", "car", "day", "night", "time", "way", "world",
+}
+_NONWORK_DESCRIPTOR = re.compile(
+    r"\b(?:platform|streaming service|service|company|corporation|studio|"
+    r"publisher|distributor|website|retailer|store|exhibition|event|convention|"
+    r"franchise|brand|film series|book series|media franchise|transmedia|"
+    r"spin-off games|comic books?|film versions?)\b", re.I)
+_WORK_DESCRIPTOR = re.compile(
+    r"\b(?:film|movie|novel|book|game|video game|tabletop|album|episode|"
+    r"tv series|television series|animated series|series|documentary|show|"
+    r"programme|program|play|musical|comic|manga|expansion)\b", re.I)
+_NONWORK_DISCUSSION = re.compile(
+    r"(?:\b(?:platform|service|company|corporation|website|retailer|store|"
+    r"distributor|exhibition|event|convention)\b|not\s+(?:an?\s+)?(?:analysed\s+)?"
+    r"(?:media\s+)?work)", re.I)
+_HARD_NONWORK_DISCUSSION = re.compile(
+    r"not\s+an?\s+analysed\s+media\s+work|no\s+analysis\s+of\s+the\s+platform|"
+    r"distribution\s+platform|platform\s+listings\s+are\s+cited\s+sources|"
+    r"service,\s*not\s+an?\s+analysed\s+media\s+work", re.I)
+_NONWORK_TITLE_SHAPE = re.compile(
+    r"^(?:upcoming|untitled)\b|\b(?:spin-off games|comic books?|film versions?)\s*$|"
+    r"\.(?:com|org|net|co\.uk)\b", re.I)
+
+
+def _descriptor(raw):
+    """Non-year parenthetical descriptors from a work string."""
+    parts = re.findall(r"\(([^)]*)\)", str(raw or ""))
+    return " ".join(part for part in parts
+                    if not re.fullmatch(r"\s*(?:19|20)\d{2}\s*", part))
+
+
+def _title_entries(findings):
+    """All inventoried title entries with scope/trust metadata.
+
+    R174/R175: analysed works, passing mentions and legacy work records are
+    all scanned. Descriptors such as "(platform)" or "(transmedia franchise)"
+    are not individual work titles; unknown passing mentions still need a
+    local individual-work cue so a company/person name is not flagged.
+    """
+    entries = {}
+    for key in ("works", "passing_mentions", "works_discussed", "title_mentions"):
+        for item in findings.get(key, []) or []:
+            if not isinstance(item, dict):
+                continue
+            raw = next((str(item.get(field) or "") for field in
+                        ("title", "work", "name") if item.get(field)), "")
+            if not raw:
+                continue
+            descriptor = _descriptor(raw)
+            mention_type = str(item.get("mention_type") or "").casefold()
+            analyzed = key == "works" and mention_type != "passing"
+            if _NONWORK_DESCRIPTOR.search(descriptor):
+                continue
+            discussion = str(item.get("discussion") or item.get("reason") or item.get("note") or "")
+            if _HARD_NONWORK_DISCUSSION.search(discussion):
+                continue
+            if (not _WORK_DESCRIPTOR.search(descriptor)
+                    and not _WORK_DESCRIPTOR.search(discussion)
+                    and _NONWORK_DISCUSSION.search(discussion)):
+                continue
+            for title in title_variants(raw):
+                if len(title) < 2 or _NONWORK_TITLE_SHAPE.search(title):
+                    continue
+                row = entries.setdefault(title.casefold(), {
+                    "title": title, "trusted": False, "work_descriptor": False})
+                row["trusted"] = row["trusted"] or analyzed
+                row["work_descriptor"] = row["work_descriptor"] or bool(
+                    _WORK_DESCRIPTOR.search(descriptor))
+    return list(entries.values())
+
+
 def _works(findings):
-    """Analysed and passing work titles (R174); scope filtering happens per mention."""
-    titles = []
-    items = list(findings.get("works", []) or []) + list(findings.get("passing_mentions", []) or [])
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        for key in ("title", "work", "name"):
-            if item.get(key):
-                titles.extend(title_variants(item[key]))
-    return [t for t in dict.fromkeys(titles) if len(t) >= 5]
+    """The inventoried title list (kept for callers/tests)."""
+    return [row["title"] for row in _title_entries(findings)]
+
+
+def _individual_cue(context):
+    return bool(re.search(
+        r"\b(?:film|movie|novel|book|game|video game|tabletop|album|episode|"
+        r"tv series|television series|animated series|series|documentary|show|"
+        r"programme|program|play|musical|comic|manga|directed by|starring|"
+        r"released|premiered|published|box[ -]?office|soundtrack|screenplay|"
+        r"animated)\b|\b(?:19|20)\d{2}\b", str(context or ""), re.I))
+
+
+_ORG_NAME = re.compile(
+    r"\b(?:studios?|pictures|films?|entertainment|corporation|corp\.?|company|"
+    r"co\.?|inc\.?|ltd\.?|records|networks?|television|tv|media|publishing|"
+    r"press|university|productions?|group|holdings|enterprises|foundation|"
+    r"institute|association|agency|platform|service)\s*$", re.I)
+_ROLE_AFTER = re.compile(
+    r"^\s*(?:,?\s*)?(?:directed|wrote|produced|created|starred|argued|said|says|"
+    r"notes|noted|states|stated|reported|explained|founded|leads|runs|is\s+an?\s+"
+    r"(?:author|director|scholar|researcher|professor|ceo|founder|actor|actress))\b",
+    re.I)
+_ROLE_BEFORE = re.compile(
+    r"(?:directed\s+by|written\s+by|produced\s+by|according\s+to|by|director|"
+    r"author|scholar|researcher|professor|actor|actress|founder|ceo|president|"
+    r"chair)\s+(?:the\s+)?$", re.I)
+
+
+def _nonwork_name_occurrence(entry, text, start, end):
+    """Company/person passing mentions are not work titles."""
+    if entry.get("trusted"):
+        return False
+    title = entry["title"]
+    if _ORG_NAME.search(title):
+        return True
+    before = text[max(0, start - 40):start]
+    after = text[end:end + 40]
+    return bool(_ROLE_BEFORE.search(before) or _ROLE_AFTER.search(after))
+
+
+def _passing_context_ok(entry, context):
+    """Passing mentions need a work cue unless their descriptor says work type."""
+    if entry.get("trusted") or entry.get("work_descriptor"):
+        return True
+    return _individual_cue(context)
+
+def _franchise_label_occurrence(title, text, start, end):
+    """True when the title names the franchise/series rather than a work."""
+    tail = text[end:end + 60]
+    return bool(re.match(
+        r"\s*(?:['’]s\s+)?(?:franchise|series|trilogy|saga|brand|film series|"
+        r"movie series|entries|installments?|instalments?)\b", tail, re.I))
+
+
+def _short_title_context_ok(title, context, following=""):
+    """Guard short/common titles against ordinary prose and pronouns."""
+    if len(title) >= 5:
+        return True
+    if title.casefold() in _COMMON_TITLE_WORDS:
+        # A common-word title is only credible with a strong work cue and not
+        # as a sentence pronoun ("It was released ...").
+        if re.match(r"\s+(?:was|is|has|had|would|can|could|will|may|might|did|does|"
+                    r"appears|seems|became|went|made|grossed|earned)\b", following, re.I):
+            return False
+        return bool(re.search(
+            r"\b(?:film|movie|novel|book|game|video game|album|documentary|"
+            r"directed by|starring|released|premiered|box[ -]?office|soundtrack)\b|"
+            r"\(\s*(?:19|20)\d{2}\s*(?:film|movie|novel|game)?\s*\)", context, re.I))
+    return bool(re.search(
+        r"\b(?:film|movie|novel|book|game|video game|album|documentary|"
+        r"directed by|starring|released|premiered|box[ -]?office|soundtrack)\b|"
+        r"\b(?:19|20)\d{2}\b", context, re.I))
 
 
 def _is_heading(text):
@@ -134,20 +272,40 @@ def audit(paper_id, root):
             "text": expected, "observed": observed, "detail": detail,
         })
 
-    for title in _works(findings):
-        pattern = re.compile(re.escape(title), re.I)
+    # Longest titles claim their spans first so "Saw X" is one candidate, not
+    # also a short "Saw" hit; short titles still catch standalone occurrences.
+    claimed = {}
+    entries = sorted(_title_entries(findings), key=lambda row: len(row["title"]), reverse=True)
+    for entry in entries:
+        title = entry["title"]
+        flags = 0 if len(title) < 5 else re.I
+        pattern = re.compile(r"(?<!\w)" + re.escape(title) + r"(?!\w)", flags)
         for para in body:
             text = para.get("text", "")
             if para.get("id") == "P1" or _is_heading(text):
                 continue
+            pid = para.get("id", "")
             for found in pattern.finditer(text):
+                if any(a < found.end() and found.start() < b
+                       for a, b in claimed.get(pid, [])):
+                    continue
                 context = text[max(0, found.start() - 120):found.end() + 120]
+                if _franchise_label_occurrence(title, text, found.start(), found.end()):
+                    continue
+                if _nonwork_name_occurrence(entry, text, found.start(), found.end()):
+                    continue
+                if not _passing_context_ok(entry, context):
+                    continue
+                if not _short_title_context_ok(title, context,
+                                               text[found.end():found.end() + 40]):
+                    continue
                 if not title_scope.flaggable(title, context):
                     continue
+                claimed.setdefault(pid, []).append((found.start(), found.end()))
                 italic = _italic_span(para.get("runs", []), found.start(), found.end())
                 if italic is False:
                     add("body-title-roman", para, found.group(0), title, "roman",
-                        "analysed work title in body prose")
+                        "individual work title in body prose")
                 elif italic is None:
                     add("body-title-roman", para, found.group(0), title, "unknown",
                         "no run formatting for the span")
@@ -234,7 +392,8 @@ def audit(paper_id, root):
 
     works = list(findings.get("works") or []) + list(findings.get("passing_mentions") or [])
     return {"paper_id": paper_id, "available": True, "candidates": candidates,
-            "body_checked": bool(works), "findings_works": len(works),
+            "body_checked": bool(_works(findings)), "findings_works": len(works),
+            "title_inventory": _works(findings),
             "counts": {"candidates": len(candidates),
                        "body_title_roman": sum(1 for c in candidates if c["kind"] == "body-title-roman"),
                        "reference": sum(1 for c in candidates if c["kind"].startswith("reference"))}}

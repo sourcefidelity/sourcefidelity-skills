@@ -12301,6 +12301,73 @@ class TitleScopeTests(unittest.TestCase):
 
 
 
+    def test_short_passing_title_is_flagged_with_work_context(self):
+        result = self._audit(
+            ["Title page", "The film Saw was released in 2004 and earned a large box office."],
+            [{"work": "Saw (2004)"}])
+        body = [c for c in result["candidates"] if c["kind"] == "body-title-roman"]
+        self.assertEqual([c["text"] for c in body], ["Saw"])
+
+    def test_short_title_in_franchise_label_is_not_flagged(self):
+        result = self._audit(
+            ["Title page", "The Saw franchise spans several films and sequels."],
+            [{"work": "Saw (2004)"}])
+        self.assertFalse([c for c in result["candidates"] if c["kind"] == "body-title-roman"])
+
+    def test_longest_title_claims_span_and_short_title_not_duplicated(self):
+        result = self._audit(
+            ["Title page", "Saw X was released in 2023 and earned a large box office."],
+            [{"work": "Saw X (2023)"}, {"work": "Saw (2004)"}])
+        body = [c for c in result["candidates"] if c["kind"] == "body-title-roman"]
+        self.assertEqual([c["text"] for c in body], ["Saw X"])
+
+    def test_passing_company_and_person_names_are_not_titles(self):
+        result = self._audit(
+            ["Title page", "Acme Studios produced the film in 2020. Jane Doe directed the film."],
+            [{"work": "Acme Studios"}, {"work": "Jane Doe"}])
+        self.assertFalse([c for c in result["candidates"] if c["kind"] == "body-title-roman"])
+
+    def test_passing_platform_with_work_words_in_discussion_is_not_a_title(self):
+        result = self._audit(
+            ["Title page", "Roll20 hosted the virtual tabletop game in 2020."],
+            [{"work": "Roll20",
+              "discussion": "Virtual-tabletop distribution platform named only for its release; no analysis of the platform."}])
+        self.assertFalse([c for c in result["candidates"] if c["kind"] == "body-title-roman"])
+
+    def test_legacy_passing_work_mention_is_still_audited(self):
+        result = self._audit(
+            ["Title page", "Jigsaw was released in 2017 and continued the earlier story."],
+            [], works=[{"work": "Jigsaw (2017)", "mention_type": "passing"}])
+        body = [c for c in result["candidates"] if c["kind"] == "body-title-roman"]
+        self.assertEqual([c["text"] for c in body], ["Jigsaw"])
+
+
+class CategoryBValidationTests(unittest.TestCase):
+    """A B-category record must carry its own B issue; APA cannot be borrowed."""
+
+    def test_combined_reference_with_only_apa_fails(self):
+        findings = {"references": [{"id": "R12", "category": "A+B+HL",
+                                    "apa": ["DOI resolves to a different work"]}]}
+        errors = core_findings_schema.validate_category_metadata(findings)
+        self.assertTrue(any("R12" in error and "academic-practice" in error for error in errors))
+
+    def test_b_issue_field_passes_and_uncited_is_exempt(self):
+        findings = {
+            "references": [{"id": "R12", "category": "A+B+HL",
+                            "academic_practice": ["nonexistent source as cited"]}],
+            "occurrences": [{"id": "C1", "category": "B",
+                             "issue_type": "misrepresentation of source"}],
+            "uncited": [{"id": "U1", "category": "B"}]}
+        self.assertEqual(core_findings_schema.validate_category_metadata(findings), [])
+
+    def test_b_count_does_not_borrow_apa_issue(self):
+        findings = {"references": [{"id": "R12", "category": "A+B+HL",
+                                    "apa": ["DOI resolves to a different work"]}]}
+        counts = fc.issue_counts(findings)
+        self.assertEqual(counts["A"]["issues"], {"DOI resolves to a different work": 1})
+        self.assertNotIn("DOI resolves to a different work", counts["B"]["issues"])
+
+
 class FormattingDedupTests(unittest.TestCase):
     """R169: semantic formatting dedupe and idempotent reruns."""
 

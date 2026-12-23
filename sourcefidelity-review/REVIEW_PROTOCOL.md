@@ -317,7 +317,9 @@ For a wording concern, provide a short student/source comparison and explain the
 
 ### APA 7 at each occurrence
 
-Check author-year form, narrative/parenthetical usage, names, et al., year suffixes, multi-source ordering, citation placement, title formatting (italics, quotation marks, capitalization) for the source type, including films, chapters, articles, and web pages, and quotation locators. Verify unfamiliar or disputed rules against authoritative APA guidance using ordinary web access; disclose rules not verified where that affects the finding.
+Check author-year form, narrative/parenthetical usage, names, et al., year suffixes, multi-source ordering, citation placement, title formatting (italics, quotation marks, capitalization) for the source type, including films, chapters, articles, and web pages, and quotation locators.
+
+Body-title formatting is checked for every individual work title mentioned in body prose — analysed works and passing mentions alike; franchise/brand names, platforms, companies and people are not titles. A passing mention still creates no reference-entry or citation requirement. Verify unfamiliar or disputed rules against authoritative APA guidance using ordinary web access; disclose rules not verified where that affects the finding.
 
 Tag by consequence, not by rule number. Category A is reserved for the defects listed in section 6 — title italics and case, alphabetization, duplicate entries, a missing hanging indent, quotation locators, analyzed media without a reference entry, and incorrect or missing bibliographic information including DOI. An APA error that changes what the citation asserts about the source is Category B. Keep reference-only errors in the bibliography review.
 

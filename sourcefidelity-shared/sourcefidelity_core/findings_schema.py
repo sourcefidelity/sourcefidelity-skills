@@ -72,3 +72,38 @@ def validate_nested(findings):
                 and not isinstance(item.get("claim_coverage"), list):
             errors.append(f"{item.get('id', '?')}: claim_coverage must be a list")
     return errors
+
+
+
+def _category_set(item):
+    value = str(item.get("category") or item.get("summary_category") or "").replace(" ", "").upper()
+    if value in {"A+B", "A+HL", "B+HL", "A+B+HL"}:
+        return {part for part in value.split("+") if part}
+    return {value} if value in {"A", "B", "HL"} else set()
+
+
+def _has_b_issue(item):
+    for field in ("academic_practice", "issue_type", "issue_types", "flags", "b_issue"):
+        value = item.get(field)
+        if isinstance(value, str) and value.strip() and not value.startswith("[missing field:"):
+            return True
+        if isinstance(value, (list, tuple)) and any(str(part).strip() for part in value):
+            return True
+    return False
+
+
+def validate_category_metadata(findings):
+    """Errors for B-category records that carry no B academic-practice issue field.
+
+    A record such as A+B+HL with only an APA list otherwise lets the B count
+    silently absorb the APA issue; the B arm must state its own issue evidence.
+    """
+    errors = []
+    for key in ("occurrences", "references", "works"):
+        for item in (findings or {}).get(key, []) or []:
+            if not isinstance(item, dict):
+                continue
+            if "B" in _category_set(item) and not _has_b_issue(item):
+                errors.append(
+                    f"{item.get('id', '?')}: category B in {key} lacks a B academic-practice issue field")
+    return errors
