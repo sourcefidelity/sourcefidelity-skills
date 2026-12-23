@@ -14479,5 +14479,82 @@ class ReserveClaimPacketTests(unittest.TestCase):
         self.assertIn("Contradicts only for affirmative contrary evidence", instruction)
 
 
+
+class ClaimReserveWorkflowTests(unittest.TestCase):
+    """R205: reserve evidence pass emits and records a bounded second look."""
+
+    def _fixture(self, root):
+        work = root / "_work" / "P1"
+        work.mkdir(parents=True)
+        statement = "The common market creates a single market."
+        marker = "(Smith, 2020)"
+        extraction = root / "source.txt"
+        extraction.write_text(
+            "=== PDF p1 | printed p1 | native ===\n"
+            "The common market creates a single market.\n\n"
+            "=== PDF p2 | printed p2 | native ===\n"
+            "The Commission recommended extending broadcasting rights.", encoding="utf-8")
+        reference = {"id": "R1", "verbatim": "Smith, A. (2020). Work."}
+        task = {"candidates": {
+                    "citations": [{"id": "X1", "marker": marker, "paragraph_id": "P1",
+                                   "sentence": statement + " " + marker}],
+                    "references": [reference],
+                    "paragraphs": [{"id": "P1", "text": statement + " " + marker}]},
+                "sources": {"R1": {"source_key": "smith",
+                                   "identity_status": "supplied_confirmed",
+                                   "supplied_file": str(extraction),
+                                   "extraction": str(extraction)}},
+                "windows": {"X1": [{"window_id": "X1:R1:1", "printed_page": 5,
+                                    "source_key": "smith", "r_id": "R1",
+                                    "text": statement}]}}
+        inventory = {"occurrences": [{"id": "C1", "candidate_id": "X1",
+                                      "paragraph_id": "P1", "marker": marker,
+                                      "statement": statement, "cited_r_ids": ["R1"]}],
+                     "references": [reference], "works": [], "uncited": [],
+                     "dispositions": {"X1": "confirmed", "R1": "confirmed"},
+                     "coverage": {"paragraphs_scanned": ["P1"]}}
+        (work / "task.json").write_text(json.dumps(task), encoding="utf-8")
+        (root / "P1").mkdir()
+        (root / "P1" / "inventory.json").write_text(json.dumps(inventory),
+                                                    encoding="utf-8")
+
+    def test_borderline_panel_claim_gets_reserve_request_and_record(self):
+        import claim_reserve as cr
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root)
+            cpanel.emit(str(root))
+            packet = json.loads((root / "_work" / "P1" / "panel-requests" /
+                                 "C1.1.request.json").read_bytes())
+            responses = root / "_work" / "P1" / "panel-responses"
+            responses.mkdir()
+            for number in (1, 2, 3):
+                (responses / f"C1.1.sample-{number}.response.json").write_text(json.dumps({
+                    "packet_sha256": packet["packet_sha256"], "judgment": "Not Judged",
+                    "reason": "fixture abstention", "evidence": []}), encoding="utf-8")
+            cpanel.record(str(root), samples=3)
+            summary = cr.emit(str(root), samples=3)
+            request_path = root / "_work" / "P1" / "reserve-requests" / "C1.1.request.json"
+            self.assertEqual(summary["P1"]["requests"], 1)
+            reserve = json.loads(request_path.read_bytes())
+            self.assertTrue(any("broadcasting rights" in p["text"] for p in reserve["passages"]))
+            reserve_response = root / "_work" / "P1" / "reserve-responses"
+            reserve_response.mkdir()
+            passage = reserve["passages"][0]
+            (reserve_response / "C1.1.response.json").write_text(json.dumps({
+                "packet_sha256": reserve["packet_sha256"],
+                "judgment": "Qualified or Mixed", "reason": "second look at the reserve passage",
+                "evidence": [{"passage_id": passage["passage_id"], "start": 0,
+                              "end": len(passage["text"]),
+                              "contribution": "Related policy sentence."}]}),
+                encoding="utf-8")
+            recorded = cr.record(str(root))
+            saved = json.loads((root / "_work" / "P1" / "reserve-records" /
+                                "C1.1.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(recorded["P1"]["recorded"]), 1)
+        self.assertEqual(saved["prior_judgment"], "Not Judged")
+        self.assertEqual(saved["judgment"], "Qualified or Mixed")
+
+
 if __name__ == "__main__":
     unittest.main()
