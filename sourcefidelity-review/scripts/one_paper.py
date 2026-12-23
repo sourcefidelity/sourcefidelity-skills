@@ -139,6 +139,15 @@ def deterministic_formatting(root, findings_path):
     return {"available": True, "counts": audit.get("counts", {}), **result}
 
 
+def deterministic_correspondence(root):
+    """R205: write the reference-list correspondence artifact before render."""
+    batch = os.path.join(SKILLS, "sourcefidelity-batch", "scripts")
+    if batch not in sys.path:
+        sys.path.insert(0, batch)
+    import reference_audit
+    return reference_audit.run(root, "paper")
+
+
 def _run_pipeline(args):
     inventory = args.inventory or os.path.join(args.out, "_work", "paper", "inventory.json")
     if not os.path.exists(inventory):
@@ -236,10 +245,11 @@ def main(argv=None):
             Path(findings_path).write_bytes(Path(claim_findings).read_bytes())
             if args.complete:
                 completeness = deterministic_formatting(args.out, findings_path)
+                completeness["correspondence"] = deterministic_correspondence(args.out)
                 if not completeness.get("available"):
                     print(json.dumps({"completeness": completeness}), file=sys.stderr)
             gate_args = []
-            if args.gate:
+            if args.gate or args.complete:
                 gate = os.path.join(BATCH, "reading_gate.py")
                 run = subprocess.run([sys.executable, "-I", gate, "run", "--batch",
                                       args.out, "--paper", "paper"],
