@@ -5963,6 +5963,31 @@ class BatchClaimPanelTests(unittest.TestCase):
         self.assertEqual(len(samples), 3)
 
 
+class ReviewSupplementTests(unittest.TestCase):
+    """R205: merge reference/uncited completeness annotations and reconcile counts."""
+
+    def test_merge_reference_and_uncited_annotations(self):
+        import review_supplement as rs
+        findings = {
+            "occurrences": [{"id": "C4", "judgment": "Supports",
+                             "academic_practice": [], "summary_category": "A"}],
+            "references": [{"id": "R1", "verbatim": "A reference."}],
+            "uncited": [], "summary": {"category_a": [], "category_b": []}}
+        supplement = {
+            "occurrence_annotations": {"C4": {"academic_practice": ["non-verbatim quotation"]}},
+            "reference_annotations": {"R1": {"categories": ["A"],
+                                             "apa": ["missing DOI for a chapter that has one"]}},
+            "uncited": [{"id": "U4", "statement": "A missed thesis sentence.",
+                         "expected_source": "Nenova", "academic_practice": ["uncited close paraphrase"]}]}
+        merged = rs.apply(findings, supplement)
+        self.assertEqual(merged["occurrences"][0]["academic_practice"],
+                         ["non-verbatim quotation"])
+        self.assertEqual(merged["references"][0]["category"], "A")
+        self.assertEqual(merged["uncited"][0]["category"], "B")
+        self.assertIn("non-verbatim quotation", merged["summary"]["category_b"])
+        self.assertIn("missing DOI for a chapter that has one", merged["summary"]["category_a"])
+
+
 class SourceLevelRecordTests(unittest.TestCase):
     """R205: a Not Supported bounded claim gets its source-level record."""
 

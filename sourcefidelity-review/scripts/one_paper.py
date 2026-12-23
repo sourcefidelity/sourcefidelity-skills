@@ -156,8 +156,10 @@ def deterministic_links(root, findings_path):
     work = os.path.join(root, "_work", "paper")
     link_states.write(work, report, block)
     findings = _json.loads(Path(findings_path).read_text(encoding="utf-8"))
-    findings = link_states.apply_invalid_identifier_hyperlinks(
-        findings, report.get("rows", []))
+    rows = link_states.map_rows_to_references(
+        report.get("rows", []), findings.get("references", []))
+    findings = link_states.apply_invalid_identifier_findings(findings, rows)
+    findings = link_states.apply_invalid_identifier_hyperlinks(findings, rows)
     Path(findings_path).write_text(_json.dumps(findings, ensure_ascii=False, indent=1),
                                    encoding="utf-8")
     shutil.copyfile(findings_path, os.path.join(work, "findings.json"))
