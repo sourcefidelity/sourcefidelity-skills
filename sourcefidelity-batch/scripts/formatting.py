@@ -518,7 +518,7 @@ def _existing_semantic_match(item, findings, existing_lines, existing_formatting
     return None, None
 
 
-def dispose(pid, root, dry_run=False):
+def dispose(pid, root, dry_run=False, render=True):
     work = pathlib.Path(root) / "_work" / pid
     block = read_block(root, pid)
     candidates = block.get("candidates") or []
@@ -619,21 +619,23 @@ def dispose(pid, root, dry_run=False):
                            "text": item.get("text", ""), "disposition": disposition})
     render_status = "skipped"
     if not dry_run:
-        artifacts = [str(findings_path),
-                     os.path.join(root, pid, "review.md"),
-                     os.path.join(root, pid, "ledger.md"),
-                     os.path.join(root, pid, "summary.json")]
+        artifacts = [str(findings_path)]
+        if render:
+            artifacts += [os.path.join(root, pid, "review.md"),
+                          os.path.join(root, pid, "ledger.md"),
+                          os.path.join(root, pid, "summary.json")]
 
         def mutate():
             artifact_transaction.write_json(str(findings_path), findings)
-            rendered = render_paper(root, pid)
-            if getattr(rendered, "returncode", 1) != 0:
-                detail = (getattr(rendered, "stderr", "") or
-                          getattr(rendered, "stdout", "") or "render failed")
-                raise RuntimeError(detail[-300:])
+            if render:
+                rendered = render_paper(root, pid)
+                if getattr(rendered, "returncode", 1) != 0:
+                    detail = (getattr(rendered, "stderr", "") or
+                              getattr(rendered, "stdout", "") or "render failed")
+                    raise RuntimeError(detail[-300:])
 
         artifact_transaction.apply(artifacts, mutate)
-        render_status = "ok"
+        render_status = "ok" if render else "deferred"
     return {"paper": pid, "candidates": len(candidates),
             "confirmed": sum(1 for value in dispositions.values()
                              if value.get("disposition") == "confirmed"),

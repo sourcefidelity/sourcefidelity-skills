@@ -10816,6 +10816,25 @@ class FormattingApplyTests(unittest.TestCase):
         self.assertEqual(result["confirmed"], 2)
         self.assertEqual(result["rejected"], 2)
 
+    def test_dispose_render_false_writes_findings_without_render(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (work / "formatting.json").write_text(json.dumps({"candidates": [{
+                "id": "F1", "kind": "reference-hanging-indent-absent",
+                "paragraph_id": "P3", "text": "Reference entry", "observed": "absent"}]}),
+                encoding="utf-8")
+            (work / "findings.json").write_text(json.dumps({
+                "works": [], "summary": {"category_a": []}}), encoding="utf-8")
+            (work / "candidates.json").write_text(json.dumps({"paragraphs": [
+                {"id": "P3", "text": "Doe, J. (2020). A book. Publisher."}]}),
+                encoding="utf-8")
+            result = fap.dispose("P1", str(root), render=False)
+            findings = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["render"], "deferred")
+        self.assertTrue(findings["formatting"])
+
     def test_confirmed_formatting_candidates_are_applied(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

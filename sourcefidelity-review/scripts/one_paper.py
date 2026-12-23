@@ -120,6 +120,25 @@ def bounded_requests(root, inventory, claims="", jobs=4):
     return manifest
 
 
+def deterministic_formatting(root, findings_path):
+    """R205: add deterministic formatting findings before the final render."""
+    import shutil
+    batch = os.path.join(SKILLS, "sourcefidelity-batch", "scripts")
+    if batch not in sys.path:
+        sys.path.insert(0, batch)
+    import formatting
+    work = os.path.join(root, "_work", "paper")
+    os.makedirs(work, exist_ok=True)
+    shutil.copyfile(findings_path, os.path.join(work, "findings.json"))
+    audit = formatting.audit("paper", root)
+    if not audit.get("available"):
+        return {"available": False, "reason": audit.get("reason", "")}
+    formatting.write_audit(root, "paper", audit)
+    result = formatting.dispose("paper", root, render=False)
+    shutil.copyfile(os.path.join(work, "findings.json"), findings_path)
+    return {"available": True, "counts": audit.get("counts", {}), **result}
+
+
 def _run_pipeline(args):
     inventory = args.inventory or os.path.join(args.out, "_work", "paper", "inventory.json")
     if not os.path.exists(inventory):
@@ -165,6 +184,8 @@ def main(argv=None):
                     help="record host-model responses for bounded requests")
     ap.add_argument("--finalize", action="store_true",
                     help="render claim records and the final review")
+    ap.add_argument("--complete", action="store_true",
+                    help="run deterministic formatting completeness before the final render")
     ap.add_argument("--gate", action="store_true",
                     help="run/apply the reading gate before rendering")
     ap.add_argument("--samples", type=int, default=0,
@@ -213,6 +234,10 @@ def main(argv=None):
             if render.returncode:
                 raise RuntimeError(render.stderr or render.stdout)
             Path(findings_path).write_bytes(Path(claim_findings).read_bytes())
+            if args.complete:
+                completeness = deterministic_formatting(args.out, findings_path)
+                if not completeness.get("available"):
+                    print(json.dumps({"completeness": completeness}), file=sys.stderr)
             gate_args = []
             if args.gate:
                 gate = os.path.join(BATCH, "reading_gate.py")
