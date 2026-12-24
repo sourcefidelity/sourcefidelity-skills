@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""R205 default bounded-review protocol for a prepared single-paper root.
+
+    bounded_protocol.py --root ROOT prepare
+    bounded_protocol.py --root ROOT record-single
+    bounded_protocol.py --root ROOT escalate-emit [--groups 2]
+    bounded_protocol.py --root ROOT escalate-record
+    bounded_protocol.py --root ROOT finalize
+    bounded_protocol.py --root ROOT dossier
+    bounded_protocol.py --root ROOT apply-supplement --supplement FILE
+
+The host answers `_work/paper/panel-requests/*.request.json` into
+`_work/paper/single-responses/<claim_id>.response.json`, and each
+`escalation-groups/group-N.json` into `_work/paper/escalation-responses/`.
+All verdicts are centrally validated before they are recorded.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SKILLS = HERE.parents[1]
+BATCH = SKILLS / "sourcefidelity-batch" / "scripts"
+SHARED = SKILLS / "sourcefidelity-shared"
+for path in (HERE, BATCH, SHARED):
+    if str(path) not in sys.path:
+        sys.path.insert(0, str(path))
+
+import claim_panel  # noqa: E402
+import claim_escalation  # noqa: E402
+import one_paper  # noqa: E402
+import reference_dossier  # noqa: E402
+import review_supplement  # noqa: E402
+
+
+def _alias(root, paper="paper", pid="P1"):
+    root = Path(root)
+    for link, target in ((root / pid, paper), (root / "_work" / pid, paper)):
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if link.exists() or link.is_symlink():
+            continue
+        os.symlink(target, link)
+
+
+def _root(args):
+    return Path(args.root).resolve()
+
+
+def _keys(pid):
+    return (pid,)
+
+
+def prepare(args):
+    root = _root(args)
+    _alias(root)
+    return claim_panel.emit(str(root), _keys("P1"))
+
+
+def record_single(args):
+    root = _root(args)
+    _alias(root)
+    claim_panel.single_record(str(root), _keys("P1"))
+    return claim_panel.render(str(root), samples=0, keys=_keys("P1"), authoritative=True)
+
+
+def escalate_emit(args):
+    root = _root(args)
+    _alias(root)
+    claim_escalation.emit(str(root), _keys("P1"), "non-supports", with_reserve=True)
+    work = root / "_work" / "P1"
+    requests = sorted((work / "escalation-requests").glob("*.request.json"))
+    groups = max(1, int(args.groups))
+    size = max(1, (len(requests) + groups - 1) // groups)
+    bundle = []
+    for number, start in enumerate(range(0, len(requests), size), start=1):
+        chunk = requests[start:start + size]
+        path = work / "escalation-groups" / f"group-{number}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "schema": "claim-escalation-group-v1", "group": number,
+            "claims": [item.name[:-len(".request.json")] for item in chunk],
+            "requests": [str(item) for item in chunk],
+        }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        bundle.append(str(path))
+    print(json.dumps({"groups": bundle, "requests": len(requests)}, ensure_ascii=False, indent=1))
+    return 0
+
+
+def escalate_record(args):
+    root = _root(args)
+    claim_escalation.record(str(root), _keys("P1"))
+    return claim_panel.render(str(root), samples=0, keys=_keys("P1"), authoritative=True)
+
+
+def _run(command):
+    result = subprocess.run([sys.executable, "-I", *map(str, command)],
+                            capture_output=True, text=True)
+    if result.stdout.strip():
+        print(result.stdout.strip())
+    if result.returncode:
+        raise SystemExit((result.stderr or result.stdout)[-800:])
+    return result
+
+
+def finalize(args):
+    root = _root(args)
+    findings = str(root / "paper" / "findings.json")
+    one_paper.deterministic_formatting(str(root), findings)
+    one_paper.deterministic_links(str(root), findings)
+    one_paper.deterministic_correspondence(str(root))
+    gate = BATCH / "reading_gate.py"
+    _run([gate, "run", "--batch", root, "--paper", "paper"])
+    _run([gate, "apply", "--batch", root, "--paper", "paper"])
+    _run([BATCH / "render_review.py", "--batch", root, "--paper", "paper",
+          "--inventory", root / "paper" / "inventory.json", "--findings", findings,
+          "--strict-inventory", "--require-gate"])
+    print(json.dumps({"finalized": str(root / "paper" / "review.md")}))
+    return 0
+
+
+def dossier(args):
+    root = _root(args)
+    out = root / "_work" / "paper" / "compact-supplement-dossier.json"
+    payload = reference_dossier.build(str(root), "paper")
+    out.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps({"dossier": str(out)}))
+    return 0
+
+
+def apply_supplement(args):
+    root = _root(args)
+    supplement_path = Path(args.supplement).resolve()
+    findings_path = root / "paper" / "findings.json"
+    inventory_path = root / "paper" / "inventory.json"
+    findings = json.loads(findings_path.read_text(encoding="utf-8"))
+    supplement = json.loads(supplement_path.read_text(encoding="utf-8"))
+    merged = review_supplement.apply(findings, supplement)
+    findings_path.write_text(json.dumps(merged, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    # Add supplemental uncited records to the validated inventory as well.
+    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+    uncited = inventory.setdefault("uncited", [])
+    have = {item.get("id") for item in uncited if isinstance(item, dict)}
+    for record in supplement.get("uncited") or []:
+        if isinstance(record, dict) and record.get("id") and record["id"] not in have:
+            uncited.append({key: value for key, value in record.items()
+                            if key not in ("category", "summary_category",
+                                           "academic_practice", "issue_type")})
+            have.add(record["id"])
+    inventory_path.write_text(json.dumps(inventory, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    for name in ("findings.json", "inventory.json"):
+        (root / "_work" / "paper" / name).write_text(
+            (root / "paper" / name).read_text(encoding="utf-8"), encoding="utf-8")
+    _run([BATCH / "render_review.py", "--batch", root, "--paper", "paper",
+          "--inventory", inventory_path, "--findings", findings_path,
+          "--strict-inventory"])
+    print(json.dumps({"supplement_applied": str(supplement_path),
+                      "category_a": len(merged.get("summary", {}).get("category_a", [])),
+                      "category_b": len(merged.get("summary", {}).get("category_b", []))}))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--root", required=True)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    modes.add_parser("prepare")
+    modes.add_parser("record-single")
+    p = modes.add_parser("escalate-emit")
+    p.add_argument("--groups", type=int, default=2)
+    modes.add_parser("escalate-record")
+    modes.add_parser("finalize")
+    modes.add_parser("dossier")
+    p = modes.add_parser("apply-supplement")
+    p.add_argument("--supplement", required=True)
+    args = parser.parse_args(argv)
+    return {
+        "prepare": prepare,
+        "record-single": record_single,
+        "escalate-emit": escalate_emit,
+        "escalate-record": escalate_record,
+        "finalize": finalize,
+        "dossier": dossier,
+        "apply-supplement": apply_supplement,
+    }[args.mode](args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

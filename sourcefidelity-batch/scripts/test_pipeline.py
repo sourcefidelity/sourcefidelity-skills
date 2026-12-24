@@ -5963,6 +5963,21 @@ class BatchClaimPanelTests(unittest.TestCase):
         self.assertEqual(len(samples), 3)
 
 
+class BoundedProtocolEntrypointTests(unittest.TestCase):
+    def test_alias_and_prepare_emit_claim_requests(self):
+        import argparse
+        import bounded_protocol as bp
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            BatchClaimPanelTests()._fixture(root)
+            # fixture uses P1 directly; alias must be a no-op for existing paths
+            bp._alias(root)
+            self.assertTrue((root / "P1").exists())
+            bp.prepare(argparse.Namespace(root=str(root)))
+            self.assertTrue((root / "_work" / "P1" / "panel-requests" /
+                             "C1.1.request.json").exists())
+
+
 class ReferenceDossierTests(unittest.TestCase):
     def test_dossier_contains_paragraphs_references_and_occurrences(self):
         import reference_dossier as rd
