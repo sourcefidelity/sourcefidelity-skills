@@ -120,12 +120,17 @@ def passages_for(task, inventory, occurrence):
     task_refs = {r["id"]: normalise(r["verbatim"]) for r in candidates.get("references", [])}
     sources = task.get("sources", {})
     cited = set(occurrence.get("cited_r_ids", []))
+    occ_marker = normalise(occurrence.get("marker")).casefold()
     for candidate in candidates.get("citations", []):
         cid = candidate["id"]
         disposition = dispositions.get(cid, "")
+        cand_marker = normalise(candidate.get("marker")).casefold()
+        marker_matches = (candidate.get("marker") == occurrence.get("marker")
+                          or (occ_marker and cand_marker
+                              and (occ_marker in cand_marker or cand_marker in occ_marker)))
         if (disposition not in ("confirmed", f"confirmed_as:{occurrence['id']}",
                                 f"merged_into:{occurrence['id']}")
-                or candidate.get("marker") != occurrence.get("marker")
+                or not marker_matches
                 or candidate.get("paragraph_id") != occurrence.get("paragraph_id")):
             continue
         for window in task.get("windows", {}).get(cid, []):
