@@ -5275,7 +5275,7 @@ class LongScaleCheckpointTests(unittest.TestCase):
         self.assertEqual(state["status"], "partial")
         self.assertTrue(state["budget_stop"])
         self.assertEqual(len(state["next"]), 5)
-        self.assertLessEqual(state["max_packet_bytes"], 4000)
+        self.assertLessEqual(state["max_packet_bytes"], core_claim.MAX_REQUEST_BYTES)
         self.assertNotIn("absent", {item["reason"] for item in state["pending"]})
         self._write_records(0, 10)
         state = cp.status(str(self.root), "paper", self.inventory, self.plan, budget=5)
@@ -5283,7 +5283,7 @@ class LongScaleCheckpointTests(unittest.TestCase):
         self.assertEqual(state["pending_count"], 150)
         self.assertEqual(len(state["next"]), 5)
         self.assertTrue(state["budget_stop"])
-        self.assertLessEqual(state["max_packet_bytes"], 4000)
+        self.assertLessEqual(state["max_packet_bytes"], core_claim.MAX_REQUEST_BYTES)
         self.assertNotIn("absent", {item["reason"] for item in state["pending"]})
         self._write_records(10, 160)
         state = cp.status(str(self.root), "paper", self.inventory, self.plan)
@@ -5291,7 +5291,7 @@ class LongScaleCheckpointTests(unittest.TestCase):
         self.assertEqual(state["pending_count"], 0)
         self.assertEqual(state["status"], "complete")
         self.assertFalse(state.get("budget_stop", False))
-        self.assertLessEqual(state["max_packet_bytes"], 4000)
+        self.assertLessEqual(state["max_packet_bytes"], core_claim.MAX_REQUEST_BYTES)
 
 
 class ExtractionFallbackTests(unittest.TestCase):
@@ -6985,7 +6985,7 @@ class FullTextRecoveryTests(unittest.TestCase):
     def test_packet_has_provenance_and_stays_within_the_budget(self):
         rft.queue(str(self.root))
         _entry, _index, _selection, packet = rft.prepare(str(self.root), "paper", "C1")
-        self.assertLessEqual(len(core_claim.request_bytes(packet)), 4000)
+        self.assertLessEqual(len(core_claim.request_bytes(packet)), core_claim.MAX_REQUEST_BYTES)
         self.assertLessEqual(len(packet["passages"]), 3)
         self.assertEqual(packet["recovery"]["extraction_text_sha256"],
                          core_recovery.sha256(self.text))
@@ -7010,7 +7010,7 @@ class FullTextRecoveryTests(unittest.TestCase):
         self.assertTrue(packet["passages"])
         self.assertTrue(packet["recovery"]["selected"])
         self.assertTrue(packet["recovery"].get("packet_trimmed"))
-        self.assertLessEqual(len(core_claim.request_bytes(packet)), 4000)
+        self.assertLessEqual(len(core_claim.request_bytes(packet)), core_claim.MAX_REQUEST_BYTES)
         self.assertGreater(len(packet["passages"][0]["text"]), 80)
 
     def test_no_relevant_text_is_recorded_as_an_explicit_reason(self):
@@ -14720,7 +14720,7 @@ class ReserveClaimPacketTests(unittest.TestCase):
             self.assertEqual(reason, "")
             self.assertTrue(reserve["reserve_search"])
             self.assertEqual(reserve["reserve_of"], core_claim.digest(packet))
-            self.assertLessEqual(len(core_claim.request_bytes(reserve)), 4000)
+            self.assertLessEqual(len(core_claim.request_bytes(reserve)), core_claim.MAX_REQUEST_BYTES)
             decoded = bounded_request.decode(core_claim.request_bytes(reserve))
             self.assertEqual(decoded["claim"], packet["claim"])
 

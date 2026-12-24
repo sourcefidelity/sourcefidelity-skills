@@ -15,7 +15,7 @@ from . import reserve_search
 VERSION = "claim-assessment-v1"
 MAX_PASSAGES = 3
 MAX_CLAIM_CHARS = 1000
-MAX_REQUEST_BYTES = 4000
+MAX_REQUEST_BYTES = 8000
 MAX_RESPONSE_BYTES = 1600
 MAX_GLOSS_CHARS = 240
 MAX_REASON_CHARS = 400
@@ -223,16 +223,9 @@ def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limi
         if added >= limit:
             break
     if not added:
-        reserve["passages"] = []
-        for passage in reserves:
-            reserve["passages"].append(passage)
-            if len(request_bytes(reserve)) > MAX_REQUEST_BYTES:
-                reserve["passages"].pop()
-                continue
-            if len(reserve["passages"]) >= limit:
-                break
-    if not reserve["passages"]:
-        return None, "reserve passages exceed request budget"
+        # Never replace the original selected evidence with a weaker
+        # reserve-only packet just because no reserve fits the byte budget.
+        return None, "no reserve passage fits the request budget"
     reserve["reserve_of"] = digest(packet)
     reserve["reserve_search"] = True
     return reserve, ""

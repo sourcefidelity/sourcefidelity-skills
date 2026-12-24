@@ -104,6 +104,11 @@ def ranked_reserve_passages(full_text, claim, selected_texts=(), limit=6):
     numeric = {term for term in claim_set if term[0].isdigit()}
     rows = []
     for index, (sentence, paragraph_index, start, end, terms) in enumerate(sentence_rows):
+        # Cover/title/front-matter blocks are mostly capitalised names or labels.
+        all_caps = len(re.findall(r"\b[A-Z]{3,}\b", sentence))
+        lowercase = len(re.findall(r"\b[a-z]{3,}\b", sentence))
+        if all_caps >= 3 and all_caps >= lowercase:
+            continue
         term_set = set(terms)
         shared = claim_set & term_set
         if not shared:
