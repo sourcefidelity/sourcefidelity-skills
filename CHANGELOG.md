@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- R230 canonical findings and counters: `render_review.py` now normalizes `retrieval_attempt` / `not_judged_reason` and atomically persists the canonical findings state when rendering from an inventory; a second render is byte-stable. `link_states.block_from_report` now includes `login-page` rows in blocked archive subtotals.
 - R229 citation census: `citation_census.sync_to_inventory()` resolves stale candidate IDs through final inventory occurrences (`source_candidate_id` / marker evidence), so strict inventory validation no longer requires manual edits to `candidates.json` after split/merge/renumber.
 - R228 paper discovery: shared `batch_paths` helpers now use the manifest and paper/work evidence instead of `P*` prefixes; 17 batch scripts and bounded-screen discovery were updated. Participant-derived folder names such as `01-…` no longer silently skip stages.
 - R227 nonexistence efficiency: `confirm_nonexistence.py` now runs unresolved works concurrently with per-work and wall-clock timeouts, records deadline-skipped works as `search_incomplete`, and reuses the shared resolver/search/link caches.

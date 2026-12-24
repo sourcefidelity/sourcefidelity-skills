@@ -41,6 +41,7 @@ import finding_counts  # noqa: E402
 import batch_paths  # noqa: E402
 import review_metrics  # noqa: E402
 import link_states  # noqa: E402
+import normalize_retrieval_attempt as retrieval_attempt  # noqa: E402
 
 
 # Windows pipes stdout through the ANSI code page, which cannot encode CJK
@@ -65,6 +66,17 @@ def load(path, default=None):
 
 def fail(msg):
     raise SystemExit(f"findings invalid: {msg}")
+
+
+def persist_findings(work, findings):
+    """Write the canonical normalized findings state atomically."""
+    path = os.path.join(work, "findings.json")
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        json.dump(findings, handle, ensure_ascii=False, indent=1)
+        handle.write("\n")
+    os.replace(temporary, path)
+    return path
 
 
 def validate(findings, inventory=None, task=None):
@@ -927,6 +939,7 @@ def main():
             derived = finding_counts.issue_counts(findings)
             summary["category_a"] = list(derived["A"]["issues"].keys())
             summary["category_b"] = list(derived["B"]["issues"].keys())
+    retrieval_attempt.normalize_data(findings)
     validate(findings, inventory, task)
     if args.inventory:
         reconcile(findings, inventory)
@@ -935,6 +948,7 @@ def main():
         for occ in findings.get("occurrences", []):
             if occ["id"] in cited:
                 occ.setdefault("cited_r_ids", cited[occ["id"]])
+        persist_findings(work, findings)
     registry = registry_early
     profile = paper_profile_for(root, paper)
     occ_counts = counts(findings)

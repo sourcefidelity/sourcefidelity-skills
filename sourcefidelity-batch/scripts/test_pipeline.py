@@ -11687,6 +11687,16 @@ class LinkAuditMigrationTests(unittest.TestCase):
         self.assertEqual(block["blocked_with_archive"], 1)
         self.assertEqual(block["dead_without_archive"], 1)
 
+    def test_login_page_blocked_row_has_archive_subtotal(self):
+        block = ls.block_from_report({"rows": [
+            {"link_class": "full-text", "fetch": {"state": "login-page"},
+             "alternative_locations": [{"fetch": {"state": "ok"}}]},
+            {"link_class": "full-text", "fetch": {"state": "login-page"}},
+        ]})
+        self.assertEqual(block["blocked"], 2)
+        self.assertEqual(block["blocked_with_archive"], 1)
+        self.assertEqual(block["blocked_without_archive"], 1)
+
     def test_audit_paper_checks_wayback_by_default(self):
         with mock.patch.object(ls.ha, "audit", return_value={"rows": []}) as audit:
             ls.audit_paper("paper.docx", fetch=False)
@@ -11709,6 +11719,57 @@ class LinkAuditMigrationTests(unittest.TestCase):
                 patch.stop()
         self.assertEqual(state["state"], "record-only")
         self.assertIn("Crossref chooser", state["detail"])
+
+
+
+class RenderNormalizationPersistenceTests(unittest.TestCase):
+    """R230: render_review writes the normalized findings it validated."""
+
+    def test_render_persists_normalized_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            paper = {"paper_id": "P1", "path": "/nonexistent.docx",
+                     "word_counts": {"total": 1, "text": 1, "references": 0}}
+            (work / "paper.json").write_text(json.dumps(paper), encoding="utf-8")
+            findings = {"paper_id": "P1", "title": "T", "date": "2026-11-17",
+                        "status": "complete", "inventory_empty": True,
+                        "references": [], "occurrences": [], "works": [],
+                        "uncited": [], "summary": {},
+                        "passing_mentions": [{"id": "W1", "title": "Sample Film"}]}
+            findings_path = work / "findings.json"
+            findings_path.write_text(json.dumps(findings), encoding="utf-8")
+            inventory = {"occurrences": [], "references": [], "works": [],
+                         "uncited": [], "dispositions": {},
+                         "coverage": {"paragraphs_scanned": []}}
+            (root / "P1").mkdir()
+            inventory_path = root / "P1" / "inventory.json"
+            inventory_path.write_text(json.dumps(inventory), encoding="utf-8")
+            (work / "candidates.json").write_text(json.dumps(
+                {"paragraphs": [], "citations": [], "references": []}), encoding="utf-8")
+            (work / "task.json").write_text(json.dumps(
+                {"candidates": {"citations": [], "references": []}}), encoding="utf-8")
+            argv = ["render_review.py", "--batch", str(root), "--paper", "P1",
+                    "--findings", str(findings_path), "--inventory",
+                    str(inventory_path), "--strict-inventory"]
+            with mock.patch.object(sys, "argv", argv), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(rr.main(), 0)
+            written = json.loads(findings_path.read_text(encoding="utf-8"))
+            before = {name: (root / "P1" / name).read_bytes()
+                      for name in ("review.md", "ledger.md", "summary.json")}
+            before["findings"] = findings_path.read_bytes()
+            with mock.patch.object(sys, "argv", argv), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(rr.main(), 0)
+            after = {name: (root / "P1" / name).read_bytes()
+                     for name in ("review.md", "ledger.md", "summary.json")}
+            after["findings"] = findings_path.read_bytes()
+        self.assertEqual(written["passing_mentions"][0]["work"], "Sample Film")
+        self.assertIn("discussion", written["passing_mentions"][0])
+        self.assertEqual(before, after)
+
 
 
 

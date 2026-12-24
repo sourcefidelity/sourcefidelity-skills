@@ -54,6 +54,36 @@ def canonical_reason(note, current=""):
     return "no_extractable_text"
 
 
+def normalize_data(data):
+    """Fill retrieval_attempt and missing Not Judged reasons in one findings dict."""
+    changed = 0
+    refs = {ref.get("id"): ref for ref in data.get("references", []) or []}
+    for occurrence in data.get("occurrences", []) or []:
+        if occurrence.get("judgment") != "Not Judged":
+            continue
+        cited = [refs[rid] for rid in occurrence.get("cited_r_ids", []) or [] if rid in refs]
+        if not occurrence.get("retrieval_attempt"):
+            if not cited:
+                occurrence["retrieval_attempt"] = "no_copy"
+            elif any(ref.get("retrieval") in ("not_retrieved", "unverifiable") for ref in cited):
+                occurrence["retrieval_attempt"] = "attempted_blocked"
+            elif any(ref.get("retrieval") == "identity_only" for ref in cited):
+                occurrence["retrieval_attempt"] = "attempted_blocked"
+            else:
+                occurrence["retrieval_attempt"] = "attempted_ok"
+            changed += 1
+        reason = occurrence.get("not_judged_reason") or ""
+        canonical = {"identity_unresolved","no_reference_entry","source_missing",
+                     "access_blocked","no_extractable_text","abstract_only","no_window",
+                     "over_budget","passage_not_found","absence_not_established",
+                     "model_declined","samples_split","insufficient_samples",
+                     "no_relevant_full_text"}
+        if reason not in canonical:
+            occurrence["not_judged_reason"] = canonical_reason(occurrence.get("note"), reason)
+            changed += 1
+    return changed
+
+
 def normalize(root):
     changed = 0
     paths = ([str(folder / "findings.json") for folder in batch_paths.paper_folders(root)]
@@ -64,30 +94,7 @@ def normalize(root):
             paths.append(extra)
     for path in paths:
         data = json.load(open(path, encoding="utf-8"))
-        refs = {ref.get("id"): ref for ref in data.get("references", []) or []}
-        for occurrence in data.get("occurrences", []) or []:
-            if occurrence.get("judgment") != "Not Judged":
-                continue
-            cited = [refs[rid] for rid in occurrence.get("cited_r_ids", []) or [] if rid in refs]
-            if not occurrence.get("retrieval_attempt"):
-                if not cited:
-                    occurrence["retrieval_attempt"] = "no_copy"
-                elif any(ref.get("retrieval") in ("not_retrieved", "unverifiable") for ref in cited):
-                    occurrence["retrieval_attempt"] = "attempted_blocked"
-                elif any(ref.get("retrieval") == "identity_only" for ref in cited):
-                    occurrence["retrieval_attempt"] = "attempted_blocked"
-                else:
-                    occurrence["retrieval_attempt"] = "attempted_ok"
-                changed += 1
-            reason = occurrence.get("not_judged_reason") or ""
-            canonical = {"identity_unresolved","no_reference_entry","source_missing",
-                         "access_blocked","no_extractable_text","abstract_only","no_window",
-                         "over_budget","passage_not_found","absence_not_established",
-                         "model_declined","samples_split","insufficient_samples",
-                         "no_relevant_full_text"}
-            if reason not in canonical:
-                occurrence["not_judged_reason"] = canonical_reason(occurrence.get("note"), reason)
-                changed += 1
+        changed += normalize_data(data)
         json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     return changed
 

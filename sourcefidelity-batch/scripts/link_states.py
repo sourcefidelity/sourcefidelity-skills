@@ -158,7 +158,8 @@ def block_from_report(report):
                 counts["full_text"] += 1
             else:
                 counts["unchecked"] += 1
-        primary = (fetch if fetch in ("dead", "blocked", "unreachable") else
+        primary_fetch = "blocked" if fetch == "login-page" else fetch
+        primary = (primary_fetch if primary_fetch in ("dead", "blocked", "unreachable") else
                    ("dead" if state == "dead" else "blocked" if state == "blocked"
                     else "unreachable" if state == "unreachable" else ""))
         if primary:
