@@ -150,6 +150,12 @@ def annotate_findings(findings, registry):
             if "anachronistic citation" not in academic:
                 academic.append("anachronistic citation")
             row["academic_practice"] = academic
+            if not row.get("sources") and refs_here:
+                row["sources"] = [{
+                    "r_id": ref.get("id", ""), "source_key": ref.get("source_key", ""),
+                    "evidence": f"source year {years} predates the event year {decision['event_year']}",
+                    "contribution": "source predates the cited event",
+                } for ref in refs_here]
             for ref in refs_here:
                 key = (ref.get("id"), ref.get("source_key"))
                 if key not in added_mis:

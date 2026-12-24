@@ -12450,6 +12450,8 @@ class ChronologyFeasibilityTests(unittest.TestCase):
         self.assertEqual(occ["prior_judgment"], "Supports")
         self.assertIn("B", occ["summary_category"])
         self.assertIn("anachronistic citation", occ["academic_practice"])
+        self.assertTrue(occ["sources"])
+        self.assertEqual(occ["sources"][0]["r_id"], "R1")
         self.assertEqual(updated["misrepresented"][0]["r_id"], "R1")
         self.assertTrue(changes)
 

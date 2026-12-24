@@ -838,6 +838,8 @@ def main():
                     help="review_metrics.json to use instead of the sidecar")
     ap.add_argument("--strict-inventory", action="store_true",
                     help="validate the inventory against the prepared candidates")
+    ap.add_argument("--reconcile-summary", action="store_true",
+                    help="rebuild summary issue lists from derived findings before validation")
     ap.add_argument("--require-gate", action="store_true",
                     help="require a complete reading-gate report for every occurrence")
     ap.add_argument("--require-fresh-task", action="store_true",
@@ -919,6 +921,12 @@ def main():
         rows = link_states.map_rows_to_references(
             cached_report.get("rows", []), findings.get("references", []))
         findings = link_states.apply_invalid_identifier_findings(findings, rows)
+    if args.reconcile_summary:
+        summary = findings.setdefault("summary", {})
+        if not summary.get("groups"):
+            derived = finding_counts.issue_counts(findings)
+            summary["category_a"] = list(derived["A"]["issues"].keys())
+            summary["category_b"] = list(derived["B"]["issues"].keys())
     validate(findings, inventory, task)
     if args.inventory:
         reconcile(findings, inventory)

@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -53,6 +54,52 @@ def _root(args):
 
 def _keys(pid):
     return (pid,)
+
+
+def _clean_metadata(inventory):
+    """Fresh-review findings metadata from an inventory (no prior annotations)."""
+    uncited = inventory.get("uncited") or []
+    return {
+        "references": inventory.get("references") or [],
+        "works": inventory.get("works") or [],
+        "uncited": uncited,
+        "status": "complete",
+        "summary": {
+            "category_a": [],
+            "category_b": (["uncited substantive passages"] if uncited else []),
+            "hyperlinks_missing": [],
+        },
+    }
+
+
+def stage(args):
+    """Stage one batch paper into a fresh single-paper root without touching it."""
+    batch = Path(args.batch_root).resolve()
+    pid = args.paper
+    source_paper = batch / pid
+    source_work = batch / "_work" / pid
+    if not source_paper.is_dir() or not source_work.is_dir():
+        raise SystemExit(f"batch paper missing: {source_paper} or {source_work}")
+    out = Path(args.out).resolve()
+    if out.exists() and any(out.iterdir()):
+        raise SystemExit(f"stage output must be empty or new: {out}")
+    out.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source_paper, out / "paper")
+    shutil.copytree(source_work, out / "_work" / "paper")
+    registry = batch / "source_registry.json"
+    if registry.exists():
+        shutil.copy2(registry, out / "source_registry.json")
+    inventory = json.loads((out / "paper" / "inventory.json").read_text(encoding="utf-8"))
+    metadata = _clean_metadata(inventory)
+    for path in (out / "paper" / "findings.json", out / "_work" / "paper" / "findings.json"):
+        path.write_text(json.dumps(metadata, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (out / "_work" / "paper" / "inventory.json").write_text(
+        json.dumps(inventory, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    _alias(out)
+    print(json.dumps({"staged": str(out), "paper": pid,
+                      "occurrences": len(inventory.get("occurrences", [])),
+                      "references": len(inventory.get("references", []))}))
+    return 0
 
 
 def prepare(args):
@@ -118,7 +165,7 @@ def finalize(args):
     _run([gate, "apply", "--batch", root, "--paper", "paper"])
     _run([BATCH / "render_review.py", "--batch", root, "--paper", "paper",
           "--inventory", root / "paper" / "inventory.json", "--findings", findings,
-          "--strict-inventory", "--require-gate"])
+          "--strict-inventory", "--require-gate", "--reconcile-summary"])
     print(json.dumps({"finalized": str(root / "paper" / "review.md")}))
     return 0
 
@@ -157,7 +204,7 @@ def apply_supplement(args):
             (root / "paper" / name).read_text(encoding="utf-8"), encoding="utf-8")
     _run([BATCH / "render_review.py", "--batch", root, "--paper", "paper",
           "--inventory", inventory_path, "--findings", findings_path,
-          "--strict-inventory"])
+          "--strict-inventory", "--reconcile-summary"])
     print(json.dumps({"supplement_applied": str(supplement_path),
                       "category_a": len(merged.get("summary", {}).get("category_a", [])),
                       "category_b": len(merged.get("summary", {}).get("category_b", []))}))
@@ -167,8 +214,12 @@ def apply_supplement(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--root", required=True)
+    parser.add_argument("--root", required=False, default="")
     modes = parser.add_subparsers(dest="mode", required=True)
+    p = modes.add_parser("stage")
+    p.add_argument("--batch-root", required=True)
+    p.add_argument("--paper", required=True)
+    p.add_argument("--out", required=True)
     modes.add_parser("prepare")
     modes.add_parser("record-single")
     p = modes.add_parser("escalate-emit")
@@ -179,6 +230,10 @@ def main(argv=None):
     p = modes.add_parser("apply-supplement")
     p.add_argument("--supplement", required=True)
     args = parser.parse_args(argv)
+    if args.mode == "stage":
+        return stage(args)
+    if not args.root:
+        parser.error("--root is required for this mode")
     return {
         "prepare": prepare,
         "record-single": record_single,

@@ -323,7 +323,8 @@ def render(root, samples=3, keys=(), authoritative=None):
             [sys.executable, "-I", str(HERE / "render_review.py"),
              "--batch", root, "--paper", pid,
              "--inventory", str(folder / "inventory.json"),
-             "--findings", str(findings_path), "--strict-inventory"],
+             "--findings", str(findings_path), "--strict-inventory",
+             "--reconcile-summary"],
             capture_output=True, text=True)
         if rendered.returncode:
             summary[pid] = {"rendered": False, "reason": (rendered.stderr or rendered.stdout)[-300:]}

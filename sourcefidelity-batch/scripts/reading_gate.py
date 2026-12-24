@@ -319,7 +319,7 @@ def apply(root, paper, rebuttals=None):
         result.update(subprocess.run(
             [sys.executable, "-I", RENDER, "--batch", root, "--paper", paper,
              "--inventory", paths["inventory"], "--findings", paths["findings"],
-             "--strict-inventory", "--require-gate"],
+             "--strict-inventory", "--require-gate", "--reconcile-summary"],
             capture_output=True, text=True).__dict__)
         if result.get("returncode") != 0:
             raise RuntimeError(result.get("stderr") or result.get("stdout"))
