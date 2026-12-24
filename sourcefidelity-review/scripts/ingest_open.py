@@ -117,7 +117,7 @@ def ingest(root, paper="paper", dry_run=False):
             if os.path.exists(pages_csv):
                 record["page_map"] = pages_csv
                 record["page_map_sha256"] = digest(pages_csv)
-            if record.get("identity_status") in ("", "unresolved"):
+            if record.get("identity_status") in ("", "unresolved", "resolved_external"):
                 record["identity_status"] = "confirmed"
             record.setdefault("acquired", {})
             record["acquired"].update({"state": "full_text", "path": target,

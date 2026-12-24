@@ -5963,6 +5963,20 @@ class BatchClaimPanelTests(unittest.TestCase):
         self.assertEqual(len(samples), 3)
 
 
+class WindowScopeTests(unittest.TestCase):
+    def test_minor_missing_page_scope_allows_concrete_window(self):
+        from sourcefidelity_core import claim_assessment as ca
+        observation = {"status": "unresolved", "scope": {
+            "status": "unresolved", "reason": "1 printed page(s) missing inside the range",
+            "expected": [179, 196], "covered": 17, "coverage": 0.944}}
+        window = {"text": "evidence", "printed_page": 181}
+        self.assertTrue(ca._window_scope_allowed(observation, window))
+        self.assertFalse(ca._window_scope_allowed(observation, {"text": "", "printed_page": 181}))
+        larger_gap = {**observation, "scope": {**observation["scope"], "covered": 15,
+                                               "coverage": 0.85}}
+        self.assertFalse(ca._window_scope_allowed(larger_gap, window))
+
+
 class BoundedProtocolEntrypointTests(unittest.TestCase):
     def test_alias_and_prepare_emit_claim_requests(self):
         import argparse

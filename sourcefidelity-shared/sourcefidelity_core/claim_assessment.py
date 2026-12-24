@@ -82,6 +82,31 @@ def claim_specs(inventory, specs):
             yield f"{oid}.{index}", item
 
 
+def _window_scope_allowed(observation, window):
+    """A concrete window is usable when only a minor missing-page scope gap remains."""
+    if not observation:
+        return True
+    decision = admissibility.decide(observation, "judgment_window")
+    if decision.get("allowed"):
+        return True
+    if decision.get("reason") != "copy_scope_unresolved":
+        return False
+    scope = observation.get("scope") or {}
+    if "missing" not in str(scope.get("reason") or "").lower():
+        return False
+    expected = scope.get("expected") or []
+    if not isinstance(expected, list) or not expected:
+        return False
+    try:
+        covered = int(scope.get("covered") or 0)
+        coverage = float(scope.get("coverage") or 0)
+    except (TypeError, ValueError):
+        return False
+    if max(0, len(expected) - covered) > 1 or coverage < 0.9:
+        return False
+    return bool(str(window.get("text") or "").strip()) and window.get("printed_page") not in (None, "")
+
+
 def passages_for(task, inventory, occurrence):
     """Bind windows to the final occurrence and its exact submitted references."""
     dispositions = inventory.get("dispositions", {})
@@ -109,13 +134,11 @@ def passages_for(task, inventory, occurrence):
             rid = window.get("r_id")
             source = sources.get(rid, {})
             observation = source.get("copy_observation") or {}
-            decision = (admissibility.decide(observation, "judgment_window")
-                        if observation else {"allowed": True})
             if (rid not in cited or not refs.get(rid) or task_refs.get(rid) != refs[rid]
                     or not identity_readiness.decide(source, "judgment_window")["allowed"]
                     or not window.get("source_key")
                     or source.get("source_key") != window.get("source_key")
-                    or not decision["allowed"]
+                    or not _window_scope_allowed(observation, window)
                     or window.get("fallback") == "title_terms"):
                 continue
             locator = window.get("locator")
