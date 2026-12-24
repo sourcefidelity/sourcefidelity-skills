@@ -1,13 +1,12 @@
 # Install the SourceFidelity skills into a coding harness skills directory.
 #
 #   .\install.ps1 [-Target DIR] [-Dev] [-DryRun] [-NoVenv]
-#                 [-Check] [-Update] [-Channel NAME] [-Version TAG]
+#                 [-Update] [-Channel NAME] [-Version TAG]
 #
 # Copies the three skill folders, checks for Python 3.12, builds the .venv
 # they share unless -NoVenv is given, and records the installed version.
-# -Check asks whether a newer release exists; -Update downloads and verifies
-# the release named in latest.json (requires tar on Windows 10+). It never
-# installs Python or OCR tools silently.
+# -Update downloads and verifies the release named in latest.json (requires tar
+# on Windows 10+). It never installs Python or OCR tools silently.
 param(
     [string]$Target = "",
     [switch]$DryRun,
@@ -15,7 +14,6 @@ param(
     [switch]$Dev,
     [string]$Channel = "dev",
     [string]$Version = "",
-    [switch]$Check,
     [switch]$Update,
     [switch]$AllowUnverified
 )
@@ -102,34 +100,6 @@ if ($Version) {
         exit 1
     }
     $Channel = "tag:$Version"
-}
-
-if ($Check) {
-    $Checker = Join-Path $Target "sourcefidelity-review\scripts\update_check.py"
-    if (-not (Test-Path $Checker)) {
-        Write-Error "no installed skill found at $Target; run the installer first"
-        exit 1
-    }
-    if (-not $Python) {
-        Write-Error "Python 3.12 is required for -Check"
-        exit 1
-    }
-    $Raw = & $Python @($PythonArgs + @("-I", $Checker, "--check", "--json"))
-    if ($LASTEXITCODE -ne 0 -or -not $Raw) {
-        Write-Host "Could not check for updates (offline or latest.json unavailable)."
-        exit 1
-    }
-    $Result = $Raw | ConvertFrom-Json
-    if ($Result.fetch_failed) {
-        Write-Host "Could not check for updates (offline or latest.json unavailable)."
-        exit 1
-    }
-    if ($Result.notice) {
-        Write-Host ($Result.notice -replace 'install\.sh --update$', '.\install.ps1 -Update')
-    } else {
-        Write-Host "SourceFidelity is up to date."
-    }
-    exit 0
 }
 
 if ($Update) {

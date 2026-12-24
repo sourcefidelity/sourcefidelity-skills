@@ -2,16 +2,14 @@
 # Install the SourceFidelity skills into a coding harness skills directory.
 #
 #   ./install.sh [--target DIR] [--dev] [--link] [--force]
-#                [--dry-run] [--no-venv] [--check] [--update]
-#                [--channel NAME] [--version TAG]
+#                [--dry-run] [--no-venv] [--channel NAME] [--version TAG]
 #
 # The default is a development install: copy the working tree, record channel
 # dev, and leave VERSION/latest.json alone. --link symlinks the skill folders
 # to the checkout instead (macOS/Linux; --force replaces existing folders and
-# their venv). --check asks whether a newer release exists; --update downloads
-# the release named in latest.json, verifies its checksum, and installs it.
-# It never installs Python, pip packages beyond pypdf/pymupdf, or OCR tools
-# silently.
+# their venv). --update downloads the release named in latest.json, verifies
+# its checksum, and installs it. It never installs Python, pip packages beyond
+# pypdf/pymupdf, or OCR tools silently.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,13 +21,12 @@ CHANNEL="dev"
 DEV="0"
 LINK="0"
 FORCE="0"
-CHECK="0"
 UPDATE="0"
 ALLOW_UNVERIFIED="0"
 PIN_VERSION=""
 
 usage() {
-  sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -40,7 +37,6 @@ while [ $# -gt 0 ]; do
     --force) FORCE="1"; shift ;;
     --dry-run) DRY_RUN="1"; shift ;;
     --no-venv) WITH_VENV="0"; shift ;;
-    --check) CHECK="1"; shift ;;
     --update) UPDATE="1"; shift ;;
     --channel) CHANNEL="${2:-}"; shift 2 ;;
     --version) PIN_VERSION="${2:-}"; shift 2 ;;
@@ -129,31 +125,6 @@ if [ -n "$PIN_VERSION" ]; then
     exit 1
   fi
   CHANNEL="tag:$PIN_VERSION"
-fi
-
-if [ "$CHECK" = "1" ]; then
-  PYBIN="$(target_python)"
-  CHECKER="$TARGET/sourcefidelity-review/scripts/update_check.py"
-  if [ -z "$PYBIN" ] || [ ! -f "$CHECKER" ]; then
-    echo "no installed skill found at $TARGET; run the installer first" >&2
-    exit 1
-  fi
-  RESULT="$("$PYBIN" -I "$CHECKER" --check --json 2>/dev/null || true)"
-  if [ -z "$RESULT" ]; then
-    echo "Could not check for updates (offline or latest.json unavailable)." >&2
-    exit 1
-  fi
-  NOTICE="$(printf '%s' "$RESULT" | "$PYBIN" -c 'import json,sys; print(json.load(sys.stdin).get("notice") or "")')"
-  FAILED="$(printf '%s' "$RESULT" | "$PYBIN" -c 'import json,sys; print("yes" if json.load(sys.stdin).get("fetch_failed") else "no")')"
-  if [ -n "$NOTICE" ]; then
-    echo "$NOTICE"
-  elif [ "$FAILED" = "yes" ]; then
-    echo "Could not check for updates (offline or latest.json unavailable)." >&2
-    exit 1
-  else
-    echo "SourceFidelity is up to date."
-  fi
-  exit 0
 fi
 
 if [ "$UPDATE" = "1" ]; then

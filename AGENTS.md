@@ -86,7 +86,7 @@ Run the suites and `scripts/check_docs.py` after changes. Keep work under `## Un
 - Verify proportionally: the three suites for code, `scripts/check_docs.py` for docs, and a real-document check when the change affects extraction, retrieval or review output.
 - Release state must agree across `VERSION`, `latest.json` (`version`, `tag`, `url`, `sha256`, `min_supported`, `notes`) and `CHANGELOG.md`; the installer records `version`, `commit`, `channel` and `installed_at` in `<skills>/.sourcefidelity/installed.json`.
 - When closing `## Unreleased`, leave the "Earlier verification" archive in `CHANGELOG.md` in place; it is history, not release notes.
-- Do not apply updates silently. `update_check.py` checks at most weekly and prints one line; `install.sh --update` verifies the checksum; `--version` pins a tag.
+- There is no automatic update check. Manual updates use `install.sh --update`, which verifies the checksum; `--version` pins a tag.
 - Do not stage, commit, push or publish unless the user asks.
 
 ## Data and secrets

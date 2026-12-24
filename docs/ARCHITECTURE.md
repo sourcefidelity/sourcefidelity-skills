@@ -37,7 +37,7 @@ This shape is deliberate: a review must run under DSH, Claude Code, Codex or Cur
 | `docx_text.py`, `word_count.py` | Paragraph text and counts from the original DOCX. |
 | `kind_coverage.py` | Required academic coverage by reference kind; a missing or failed required route keeps the search incomplete. |
 | `source_scope.py` | Shared copy-scope and edition observation: cited page range versus observed printed pages, previews, front matter, incomplete scans, script variants, and later/alternate/translation copies. |
-| `update_check.py` | Weekly release check; prints one line when an update is due. |
+| `instrument.py` | Prints the scope-block instrument stamp from the installed version and commit; no network access. |
 
 Public-content fetches use direct connections with the original hostname for TLS.
 Proxy settings and synthetic DNS addresses cannot establish the origin peer for
@@ -183,7 +183,7 @@ CI runs the three suites on Ubuntu, macOS and Windows (`.github/workflows/tests.
 
 `CHANGELOG.md` also holds the **Earlier verification (archived from `docs/STATE.md`)** section. It is an archive, not release notes: closing `## Unreleased` at a release must leave that section in place, and it is never renumbered, dated or pruned with a release.
 
-Release state is a set of files that must agree: `VERSION` (the source version), `latest.json` (`version`, `tag`, `url`, `sha256`, `min_supported`, `notes`), `CHANGELOG.md` (one entry per version) and the installer's `.sourcefidelity/installed.json`. `update_check.py` compares the installed version with `latest.json` at most once a week; `install.sh --update` verifies the SHA-256 and installs. No update is applied silently, and `--version` pins a checkout to a tag.
+Release state is a set of files that must agree: `VERSION` (the source version), `latest.json` (`version`, `tag`, `url`, `sha256`, `min_supported`, `notes`), `CHANGELOG.md` (one entry per version) and the installer's `.sourcefidelity/installed.json`. There is no automatic update check; `install.sh --update` is manual, verifies the SHA-256 and installs, and `--version` pins a checkout to a tag.
 
 ## 7. Extension points and decisions
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed the automatic update-check mechanism (`update_check.py`, its review preflight, the installer `--check` paths and update-state handling). `instrument.py --stamp` now prints the scope-block version/commit without network access.
 - R200 public history scrub completed: all report identifiers, internal batch paths and review-specific case narratives were removed from the public tree and history; branches and tags were rewritten and force-pushed; the docs guard, three test suites and a fresh-clone audit passed.
 
 ## 1.1.2
