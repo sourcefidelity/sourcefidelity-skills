@@ -59,6 +59,9 @@ def _targets(root, keys, policy="not-judged"):
             if policy == "non-supports":
                 if item.get("judgment") in ("Supports",):
                     continue
+            elif policy == "qualified":
+                if item.get("judgment") not in ("Qualified or Mixed", "Not Judged"):
+                    continue
             else:
                 if item.get("judgment") != "Not Judged":
                     continue
@@ -158,7 +161,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch", required=True)
     parser.add_argument("--keys", default="")
-    parser.add_argument("--policy", choices=("not-judged", "non-supports"),
+    parser.add_argument("--policy",
+                        choices=("not-judged", "qualified", "non-supports"),
                         default="not-judged")
     parser.add_argument("--reserve-evidence", action="store_true",
                         help="attach ranked unused passages to escalation packets")
