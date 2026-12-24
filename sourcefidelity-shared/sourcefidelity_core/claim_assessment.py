@@ -15,7 +15,10 @@ from . import reserve_search
 VERSION = "claim-assessment-v1"
 MAX_PASSAGES = 3
 MAX_CLAIM_CHARS = 1000
-MAX_REQUEST_BYTES = 8000
+MAX_REQUEST_BYTES = 4000
+MAX_RESERVE_REQUEST_BYTES = 6000
+MAX_WIDE_RESERVE_BYTES = 8000
+WIDE_RESERVE_COVERAGE = 0.60
 MAX_RESPONSE_BYTES = 1600
 MAX_GLOSS_CHARS = 240
 MAX_REASON_CHARS = 400
@@ -204,10 +207,30 @@ def needs_reserve(judgment):
     return judgment in ("Qualified or Mixed", "Not Judged")
 
 
+def packet_claim_coverage(packet):
+    """Fraction of claim content terms already present in the selected passages."""
+    if not packet:
+        return 0.0
+    terms = set(reserve_search._terms(packet.get("claim") or ""))
+    if not terms:
+        return 0.0
+    text = " ".join(passage.get("text") or "" for passage in packet.get("passages") or [])
+    present = set(reserve_search._terms(text))
+    return len(terms & present) / len(terms)
+
+
+def reserve_request_budget(packet):
+    """Keep the R60 4k first packet; widen reserve lookup only on evidence misses."""
+    if packet_claim_coverage(packet) < WIDE_RESERVE_COVERAGE:
+        return MAX_WIDE_RESERVE_BYTES
+    return MAX_RESERVE_REQUEST_BYTES
+
+
 def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limit=4):
     """Build one bounded reserve packet from unused full-text sentences, if any."""
     if packet is None:
         return None, "no first packet"
+    budget = reserve_request_budget(packet)
     reserves = reserve_passages(task, occurrence, packet, limit=limit)
     if not reserves:
         return None, "no unused full-text passages remain"
@@ -216,7 +239,7 @@ def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limi
     added = 0
     for passage in reserves:
         reserve["passages"].append(passage)
-        if len(request_bytes(reserve)) > MAX_REQUEST_BYTES:
+        if len(request_bytes(reserve)) > budget:
             reserve["passages"].pop()
             continue
         added += 1

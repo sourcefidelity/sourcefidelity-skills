@@ -3,7 +3,7 @@
 Recovery is not a second review. It builds one paragraph index for the cited
 source, ranks a small set of passages against the claim, and emits the same
 one-claim packet shape the assessment path already uses. A model call is
-bounded to three passages and the 8,000-byte request budget; the main context
+bounded to three passages and the 4,000-byte request budget; the main context
 receives the claim ID, the judgment and the record path, never the source text.
 
 If no passage with claim-specific terms survives, the caller records

@@ -14720,7 +14720,7 @@ class ReserveClaimPacketTests(unittest.TestCase):
             self.assertEqual(reason, "")
             self.assertTrue(reserve["reserve_search"])
             self.assertEqual(reserve["reserve_of"], core_claim.digest(packet))
-            self.assertLessEqual(len(core_claim.request_bytes(reserve)), core_claim.MAX_REQUEST_BYTES)
+            self.assertLessEqual(len(core_claim.request_bytes(reserve)), core_claim.MAX_WIDE_RESERVE_BYTES)
             decoded = bounded_request.decode(core_claim.request_bytes(reserve))
             self.assertEqual(decoded["claim"], packet["claim"])
 
