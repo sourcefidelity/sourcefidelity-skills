@@ -6,7 +6,7 @@
     bounded_protocol.py --root ROOT escalate-emit [--groups 2]
     bounded_protocol.py --root ROOT escalate-record
     bounded_protocol.py --root ROOT finalize
-    bounded_protocol.py --root ROOT dossier
+    bounded_protocol.py --root ROOT dossier [--chunks N]
     bounded_protocol.py --root ROOT apply-supplement --supplement FILE
 
 The host answers `_work/paper/panel-requests/*.request.json` into
@@ -256,10 +256,33 @@ def finalize(args):
 
 def dossier(args):
     root = _root(args)
-    out = root / "_work" / "paper" / "compact-supplement-dossier.json"
+    work = root / "_work" / "paper"
+    work.mkdir(parents=True, exist_ok=True)
     payload = reference_dossier.build(str(root), "paper")
-    out.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print(json.dumps({"dossier": str(out)}))
+    chunks = max(1, int(getattr(args, "chunks", 1) or 1))
+    if chunks == 1:
+        out = work / "compact-supplement-dossier.json"
+        out.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(json.dumps({"dossier": str(out), "bytes": out.stat().st_size}))
+        return 0
+    refs = list(payload.get("references") or [])
+    size = max(1, (len(refs) + chunks - 1) // chunks)
+    paths = []
+    for number, start in enumerate(range(0, len(refs), size), start=1):
+        part = dict(payload)
+        ref_subset = refs[start:start + size]
+        part["references"] = ref_subset
+        ref_ids = {str(item.get("id")) for item in ref_subset if isinstance(item, dict)}
+        metadata = payload.get("source_metadata")
+        if isinstance(metadata, dict):
+            part["source_metadata"] = {key: value for key, value in metadata.items()
+                                       if str(key) in ref_ids}
+        part["chunk"] = {"number": number, "of": chunks}
+        out = work / f"compact-supplement-dossier-{number}.json"
+        out.write_text(json.dumps(part, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        paths.append({"dossier": str(out), "bytes": out.stat().st_size,
+                      "references": len(part["references"])})
+    print(json.dumps({"chunks": paths}, ensure_ascii=False, indent=1))
     return 0
 
 
@@ -314,7 +337,8 @@ def main(argv=None):
     p.add_argument("--groups", type=int, default=2)
     modes.add_parser("escalate-record")
     modes.add_parser("finalize")
-    modes.add_parser("dossier")
+    p = modes.add_parser("dossier")
+    p.add_argument("--chunks", type=int, default=1)
     p = modes.add_parser("apply-supplement")
     p.add_argument("--supplement", required=True)
     args = parser.parse_args(argv)
