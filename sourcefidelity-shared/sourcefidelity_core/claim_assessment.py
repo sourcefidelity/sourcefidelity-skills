@@ -125,11 +125,6 @@ def passages_for(task, inventory, occurrence):
                 or candidate.get("marker") != occurrence.get("marker")
                 or candidate.get("paragraph_id") != occurrence.get("paragraph_id")):
             continue
-        if disposition == "confirmed" and sum(
-                other.get("marker") == candidate.get("marker")
-                and other.get("paragraph_id") == candidate.get("paragraph_id")
-                for other in inventory["occurrences"]) != 1:
-            continue
         for window in task.get("windows", {}).get(cid, []):
             rid = window.get("r_id")
             source = sources.get(rid, {})
