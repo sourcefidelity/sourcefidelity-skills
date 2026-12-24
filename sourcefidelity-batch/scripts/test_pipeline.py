@@ -12104,6 +12104,39 @@ class OpenAcquisitionTimeoutTests(unittest.TestCase):
         self.assertEqual(index["fast"]["limitation"], "fast_done")
 
 
+class BatchPathDiscoveryTests(unittest.TestCase):
+    """R228: paper discovery must not depend on a P-prefixed folder name."""
+
+    def test_manifest_and_evidence_discover_non_p_folders(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "01-alpha").mkdir()
+            (root / "01-alpha" / "summary.json").write_text("{}", encoding="utf-8")
+            (root / "_work" / "01-alpha").mkdir(parents=True)
+            (root / "_work" / "01-alpha" / "task.json").write_text("{}", encoding="utf-8")
+            (root / "P9").mkdir()
+            (root / "batch_manifest.tsv").write_text(
+                "paper_id\tparticipant_dir\tfilename\ttotal_words\n"
+                "01-alpha\tinput_papers\ta.docx\t10\n", encoding="utf-8")
+            self.assertEqual([path.name for path in bp.paper_folders(root)],
+                             ["01-alpha", "P9"])
+            self.assertEqual([path.name for path in bp.work_paper_folders(root)],
+                             ["01-alpha"])
+            self.assertEqual([path.name for path in bp.paper_folders(root, ["01-alpha"])],
+                             ["01-alpha"])
+
+    def test_normalize_retrieval_attempt_reaches_non_p_paper(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "01-alpha").mkdir()
+            (root / "01-alpha" / "findings.json").write_text(json.dumps({
+                "references": [],
+                "occurrences": [{"id": "C1", "judgment": "Not Judged",
+                                 "cited_r_ids": [], "note": ""}]}), encoding="utf-8")
+            self.assertGreater(nra.normalize(str(root)), 0)
+            findings = json.loads((root / "01-alpha" / "findings.json").read_text())
+        self.assertEqual(findings["occurrences"][0]["retrieval_attempt"], "no_copy")
+
 
 class GroupedSummaryRenderTests(unittest.TestCase):
     """R204/R196: grouped summaries render and validate through the report path."""

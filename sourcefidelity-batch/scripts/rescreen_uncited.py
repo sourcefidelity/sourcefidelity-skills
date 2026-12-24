@@ -24,6 +24,7 @@ REVIEW = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sourcefidelity-re
 for path in (HERE, REVIEW):
     if path not in sys.path:
         sys.path.insert(0, path)
+import batch_paths  # noqa: E402
 import extract_candidates as ec  # noqa: E402
 
 RENDER = os.path.join(HERE, "render_review.py")
@@ -86,7 +87,7 @@ def main(argv=None):
     root = pathlib.Path(args.batch)
     wanted = {k.strip() for k in args.keys.split(",") if k.strip()}
     summary = {}
-    for folder in sorted(root.glob("P*")):
+    for folder in batch_paths.paper_folders(root, wanted):
         if not folder.is_dir() or (wanted and folder.name not in wanted):
             continue
         pid = folder.name

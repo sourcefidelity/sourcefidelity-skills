@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Report retrieval coverage and Not Judged causes for a batch."""
 from __future__ import annotations
-import argparse, collections, glob, json, os
+import argparse, collections, glob, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import batch_paths
 
 def infer_reason(occurrence):
     if occurrence.get("not_judged_reason"):
@@ -22,7 +27,10 @@ def infer_reason(occurrence):
 def collect(root):
     reasons = collections.Counter(); papers = 0; occurrences = 0
     inspected = 0; retrieval_attempts = collections.Counter()
-    for path in glob.glob(os.path.join(root, "P*", "summary.json")):
+    for folder in batch_paths.paper_folders(root):
+        path = folder / "summary.json"
+        if not path.is_file():
+            continue
         papers += 1
         data = json.load(open(path, encoding="utf-8"))
         occ = data.get("occurrences") or {}
@@ -34,7 +42,10 @@ def collect(root):
         for occurrence in data.get("not_judged_reasons") and [] or []:
             reasons[occurrence] += 1
     not_judged = {}
-    for path in glob.glob(os.path.join(root, "P*", "findings.json")):
+    for folder in batch_paths.paper_folders(root):
+        path = folder / "findings.json"
+        if not path.is_file():
+            continue
         data = json.load(open(path, encoding="utf-8"))
         for occurrence in data.get("occurrences", []) or []:
             if occurrence.get("judgment") == "Not Judged":

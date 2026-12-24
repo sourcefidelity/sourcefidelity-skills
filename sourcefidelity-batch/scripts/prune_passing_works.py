@@ -12,6 +12,9 @@ from __future__ import annotations
 import argparse, json, pathlib, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import batch_paths  # noqa: E402
 RENDER = HERE / "render_review.py"
 
 
@@ -68,7 +71,7 @@ def main(argv=None):
     root = pathlib.Path(args.batch)
     wanted = {k.strip() for k in args.keys.split(",") if k.strip()}
     pruned = []; failed = []
-    for folder in sorted(root.glob("P*")):
+    for folder in batch_paths.paper_folders(root, wanted):
         if not folder.is_dir() or (wanted and folder.name not in wanted):
             continue
         if args.dry_run:

@@ -24,6 +24,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import batch_paths  # noqa: E402
 import document_profile as profile_module  # noqa: E402
 
 S3_JACCARD = 0.60
@@ -33,7 +34,7 @@ MIN_DISTINCTIVE_HEADINGS = 2
 
 
 def _papers(root):
-    return sorted(pathlib.Path(root).glob("P*"))
+    return batch_paths.paper_folders(root)
 
 
 def _paper_file(root, pid):

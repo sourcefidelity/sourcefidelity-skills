@@ -15,6 +15,8 @@ new_content, or not_substantive. See B12.
 from __future__ import annotations
 import argparse, json, pathlib, re
 
+import batch_paths
+
 HERE = pathlib.Path(__file__).resolve().parent
 DISPOSITIONS = {"fact", "analysis", "merged", "mixed", "new content", "not substantive"}
 SOURCE_SIGNALS = {"fact", "name", "quote", "claim"}
@@ -73,7 +75,7 @@ def emit(root, out, keys=()):
     out = pathlib.Path(out)
     out.mkdir(parents=True, exist_ok=True)
     packets = 0
-    for folder in sorted(root.glob("P*")):
+    for folder in batch_paths.paper_folders(root, keys):
         if not folder.is_dir() or (keys and folder.name not in keys):
             continue
         cand_path = root / "_work" / folder.name / "candidates.json"

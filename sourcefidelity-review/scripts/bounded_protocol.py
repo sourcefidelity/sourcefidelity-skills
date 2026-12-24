@@ -248,7 +248,8 @@ def align_references(args):
 def screen(args):
     """Report packet readiness and stale task/inventory reference drift."""
     root = Path(args.batch_root).resolve()
-    folders = (root / args.paper,) if args.paper else tuple(sorted(p for p in root.glob("P*") if p.is_dir()))
+    folders = ((root / args.paper,) if args.paper
+               else tuple(claim_panel.papers(root)))
     rows = []
     for folder in folders:
         pid = folder.name

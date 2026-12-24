@@ -156,9 +156,7 @@ def ensure_source_level_records(findings):
 
 
 def papers(root, keys=()):
-    wanted = {key.strip() for key in keys if key.strip()}
-    return [path for path in sorted(Path(root).glob("P*"))
-            if path.is_dir() and (not wanted or path.name in wanted)]
+    return batch_paths.paper_folders(root, keys)
 
 
 def claims_plan(work, inventory):

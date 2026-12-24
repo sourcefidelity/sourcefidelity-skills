@@ -19,6 +19,7 @@ REVIEW = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sourcefidelity-re
 for path in (HERE, REVIEW):
     if path not in sys.path:
         sys.path.insert(0, path)
+import batch_paths  # noqa: E402
 import docx_text  # noqa: E402
 from prune_passing_works import prune_paper  # noqa: E402
 
@@ -59,7 +60,7 @@ def emit(root, output, keys):
     out = pathlib.Path(output)
     out.mkdir(parents=True, exist_ok=True)
     count = 0
-    for folder in sorted(root.glob("P*")):
+    for folder in batch_paths.paper_folders(root, keys):
         if keys and folder.name not in keys:
             continue
         packet = context(folder.name, root)

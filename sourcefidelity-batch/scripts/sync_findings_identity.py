@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+import batch_paths  # noqa: E402
 import registry_store  # noqa: E402
 
 CONFIRMED = {"confirmed", "confirmed_with_minor_differences"}
@@ -38,7 +39,7 @@ def sync(root, keys=()):
     root = Path(root)
     wanted = {key.strip() for key in keys if key.strip()}
     updates = {}
-    for folder in sorted(root.glob("P*")):
+    for folder in batch_paths.paper_folders(root, wanted):
         if not folder.is_dir() or (wanted and folder.name not in wanted):
             continue
         findings = load(folder / "findings.json")

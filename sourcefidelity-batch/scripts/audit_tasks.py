@@ -19,6 +19,7 @@ _BOOTSTRAP_HERE = _bootstrap_os.path.dirname(_bootstrap_os.path.abspath(__file__
 if _BOOTSTRAP_HERE not in _bootstrap_sys.path:
     _bootstrap_sys.path.insert(0, _BOOTSTRAP_HERE)
 import paper_index  # noqa: E402
+import batch_paths  # noqa: E402
 import subprocess
 import sys
 
@@ -39,19 +40,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def paper_ids(root):
-    found = set(paper_index.paper_ids(root))
-    for name in os.listdir(root):
-        if not name.startswith("P"):
-            continue
-        if os.path.exists(os.path.join(root, name, "summary.json")):
-            found.add(name)
-    work = os.path.join(root, "_work")
-    if os.path.isdir(work):
-        for name in os.listdir(work):
-            if name.startswith("P") and os.path.exists(
-                    os.path.join(work, name, "candidates.json")):
-                found.add(name)
-    return sorted(found)
+    return sorted(set(paper_index.paper_ids(root))
+                  | set(batch_paths.paper_ids(root))
+                  | {path.name for path in batch_paths.work_paper_folders(root)})
 
 
 def run_one(root, pid, out_dir):

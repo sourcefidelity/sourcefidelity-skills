@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Fill retrieval_attempt and missing Not Judged reasons from source records."""
 from __future__ import annotations
-import argparse, glob, json, os
+import argparse, glob, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import batch_paths
 
 
 def infer_reason(note):
@@ -51,8 +56,8 @@ def canonical_reason(note, current=""):
 
 def normalize(root):
     changed = 0
-    paths = (glob.glob(os.path.join(root, "P*", "findings.json"))
-             + glob.glob(os.path.join(root, "_work", "P*", "findings.json")))
+    paths = ([str(folder / "findings.json") for folder in batch_paths.paper_folders(root)]
+             + [str(folder / "findings.json") for folder in batch_paths.work_paper_folders(root)])
     for extra in (os.path.join(root, "paper", "findings.json"),
                   os.path.join(root, "_work", "paper", "findings.json")):
         if os.path.isfile(extra) and extra not in paths:

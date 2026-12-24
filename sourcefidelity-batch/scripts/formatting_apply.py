@@ -16,6 +16,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+import batch_paths  # noqa: E402
 import formatting  # noqa: E402
 
 dispose = formatting.dispose
@@ -31,7 +32,7 @@ def main(argv=None):
     root = pathlib.Path(args.batch)
     wanted = {k.strip() for k in args.keys.split(",") if k.strip()}
     out = {}
-    for folder in sorted(root.glob("P*")):
+    for folder in batch_paths.paper_folders(root, wanted):
         if not folder.is_dir() or (wanted and folder.name not in wanted):
             continue
         out[folder.name] = formatting.dispose(folder.name, str(root), args.dry_run)

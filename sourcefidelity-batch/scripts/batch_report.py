@@ -23,6 +23,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import batch_paths  # noqa: E402
 import review_metrics  # noqa: E402
 import source_coverage  # noqa: E402
 import recover_full_text  # noqa: E402
@@ -302,7 +303,10 @@ def main():
 
     write_metrics_section(w, aggregate_review_metrics(rows))
 
-    formatting_files = sorted((root / "_work").glob("P*/formatting.json"))
+    formatting_files = sorted(path for path in
+                              (folder / "formatting.json"
+                               for folder in batch_paths.work_paper_folders(root))
+                              if path.is_file())
     formatting_papers = 0
     formatting_candidates = 0
     body_candidates = 0

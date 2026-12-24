@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
 """List Not Judged claims whose citation/reference identity needs reconciliation."""
 from __future__ import annotations
-import argparse, glob, json, os
+import argparse, glob, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import batch_paths
 
 def scan(root):
     registry=json.load(open(os.path.join(root,"source_registry.json"),encoding="utf-8")).get("works",{})
     rows=[]
-    for path in glob.glob(os.path.join(root, "P*", "findings.json")):
-        pid=os.path.basename(os.path.dirname(path))
+    for folder in batch_paths.paper_folders(root):
+        path = folder / "findings.json"
+        if not path.is_file():
+            continue
+        pid=folder.name
         data=json.load(open(path,encoding="utf-8"))
         refs={ref.get("id"):ref for ref in data.get("references",[]) or []}
         for occ in data.get("occurrences",[]) or []:
