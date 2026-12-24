@@ -285,7 +285,7 @@ def _allocate_quotas(demand, pdf_limit, global_pdf_limit):
 
 def run(root, keys=(), refresh=False, refetch=True, allow_wayback=True,
         pdf_limit=8, wayback_limit=3, global_pdf_limit=0, deadline_seconds=0,
-        resume=False):
+        resume=False, all_saved=False):
     registry = load(registry_path(root))
     works = registry.get("works") or {}
     index_path = os.path.join(root, "_work", "retrieved-sources.json")
@@ -316,7 +316,7 @@ def run(root, keys=(), refresh=False, refetch=True, allow_wayback=True,
         wayback_done = 0
         for row in hyperlinks.get("rows") or []:
             key = refs.get(row.get("reference_id") or row.get("id")) or ""
-            if not key or (nj_keys and key not in nj_keys):
+            if not key or (not all_saved and nj_keys and key not in nj_keys):
                 continue
             record = works.get(key) or {}
             if record.get("extraction") and os.path.exists(record["extraction"]) and not refresh:
@@ -439,6 +439,8 @@ def main(argv=None):
     parser.add_argument("--global-pdf-limit", type=int, default=0)
     parser.add_argument("--deadline-seconds", type=int, default=0)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--all-saved", action="store_true",
+                        help="extract every saved link body, not only direct Not Judged claims")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.batch)
     keys = [key.strip() for key in args.papers.split(",") if key.strip()]
@@ -452,7 +454,7 @@ def main(argv=None):
                      wayback_limit=args.wayback_limit,
                      global_pdf_limit=args.global_pdf_limit,
                      deadline_seconds=args.deadline_seconds,
-                     resume=args.resume)
+                     resume=args.resume, all_saved=args.all_saved)
     print(json.dumps(result, ensure_ascii=False, indent=1))
     return 0
 
