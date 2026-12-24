@@ -72,7 +72,7 @@ def _targets(root, keys, policy="not-judged"):
             yield folder, work, cid, oid, packet, item
 
 
-def emit(root, keys=(), policy="not-judged", with_reserve=False):
+def emit(root, keys=(), policy="not-judged", with_reserve=False, with_recovery=False):
     summary = {}
     for folder, work, cid, oid, packet, item in _targets(root, keys, policy):
         prior_path = assess_claims.claim_record(work, cid)
@@ -108,6 +108,47 @@ def emit(root, keys=(), policy="not-judged", with_reserve=False):
             "prior_response": prior, "instruction": INSTRUCTION,
         }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         summary.setdefault(folder.name, []).append(cid)
+    if with_recovery:
+        for folder in claim_panel.papers(root, keys):
+            pid = folder.name
+            work, inventory, task, plan, prepared = claim_panel._prepared(root, pid)
+            findings = claim_panel.load(folder / "findings.json")
+            occurrences = {item.get("id"): item for item in findings.get("occurrences", []) or []}
+            for cid, oid, packet, limitation in prepared:
+                if packet is not None:
+                    continue
+                item = occurrences.get(oid)
+                if item is None or item.get("judgment") != "Not Judged":
+                    continue
+                try:
+                    occurrence = next(x for x in inventory.get("occurrences", [])
+                                      if x.get("id") == oid)
+                    spec = next(spec for claim, spec in core.claim_specs(inventory, plan)
+                                if claim == cid)
+                    recovered, _why = core.recovery_packet_for(
+                        task, inventory, occurrence, cid, spec)
+                except (OSError, ValueError, StopIteration):
+                    continue
+                if recovered is None:
+                    continue
+                prior_path = assess_claims.claim_record(work, cid)
+                prior = (json.loads(prior_path.read_text(encoding="utf-8"))
+                         if prior_path.exists()
+                         else {"judgment": item.get("judgment"),
+                               "reason": "no valid first response", "evidence": []})
+                target = work / "escalation-requests" / (cid + ".request.json")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(json.dumps({
+                    "schema": "claim-escalation-v1", "claim_id": cid,
+                    "occurrence_id": oid, "packet": json.loads(core.request_bytes(recovered)),
+                    "prior_judgment": item.get("judgment"),
+                    "prior_reason": prior.get("reason", ""),
+                    "prior_response": prior,
+                    "instruction": INSTRUCTION + " This packet is a bounded recovery from " +
+                    "the cited full text because no first-pass window was available; judge " +
+                    "only the supplied passages.",
+                }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+                summary.setdefault(folder.name, []).append(cid)
     print(json.dumps({"escalations": summary}, ensure_ascii=False, indent=1))
     return 0
 
@@ -166,11 +207,14 @@ def main(argv=None):
                         default="not-judged")
     parser.add_argument("--reserve-evidence", action="store_true",
                         help="attach ranked unused passages to escalation packets")
+    parser.add_argument("--recover-packetless", action="store_true",
+                        help="also recover packetless Not Judged claims from admissible full text")
     parser.add_argument("mode", choices=("emit", "record", "apply"))
     args = parser.parse_args(argv)
     keys = tuple(args.keys.split(",")) if args.keys else ()
     if args.mode == "emit":
-        return emit(args.batch, keys, args.policy, args.reserve_evidence)
+        return emit(args.batch, keys, args.policy, args.reserve_evidence,
+                    with_recovery=args.recover_packetless)
     return {"record": record, "apply": apply}[args.mode](args.batch, keys)
 
 

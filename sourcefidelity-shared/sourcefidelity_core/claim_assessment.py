@@ -220,6 +220,44 @@ def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limi
     return reserve, ""
 
 
+def recovery_packet_for(task, inventory, occurrence, claim_id, spec, limit=3):
+    """Build a bounded first packet from admissible full text when no window exists."""
+    text = span(occurrence["statement"], spec["start"], spec["end"])
+    if spec["kind"] == "quotation" and (text[0] not in QUOTES or text[-1] != QUOTES[text[0]]):
+        raise ValueError(f"{claim_id}: quotation span must include both quotation marks")
+    packet = {"schema": VERSION, "claim_id": claim_id, "kind": spec["kind"],
+              "instruction": INSTRUCTIONS, "judgments": VERDICTS, "claim": text,
+              "claim_span": [spec["start"], spec["end"]], "paragraph_id": occurrence["paragraph_id"],
+              "passages": []}
+    if len(text) > MAX_CLAIM_CHARS or len(request_bytes(packet)) > MAX_REQUEST_BYTES:
+        return None, "Claim exceeds the request budget."
+    allowed = set()
+    for rid in occurrence.get("cited_r_ids") or []:
+        source = (task.get("sources") or {}).get(rid) or {}
+        path = source.get("extraction") or source.get("open_text") or ""
+        if not path or not os.path.exists(path):
+            continue
+        observation = source.get("copy_observation") or {}
+        if observation and not admissibility.decide(observation, "judgment_window").get("allowed"):
+            continue
+        if not identity_readiness.decide(source, "judgment_window").get("allowed"):
+            continue
+        allowed.add(rid)
+    if not allowed:
+        return None, "no admissible full-text extraction"
+    reserves = [item for item in reserve_passages(task, occurrence, {"passages": []},
+                                                  limit=max(limit * 2, limit))
+                if item.get("r_id") in allowed]
+    for passage in reserves[:limit]:
+        packet["passages"].append(passage)
+        if len(request_bytes(packet)) > MAX_REQUEST_BYTES:
+            packet["passages"].pop()
+    if not packet["passages"]:
+        return None, "no recovery passage fits the request budget"
+    packet["recovery_search"] = True
+    return packet, ""
+
+
 def request_bytes(packet):
     return bounded_request.encode(packet)
 
