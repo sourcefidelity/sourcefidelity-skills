@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- R229 citation census: `citation_census.sync_to_inventory()` resolves stale candidate IDs through final inventory occurrences (`source_candidate_id` / marker evidence), so strict inventory validation no longer requires manual edits to `candidates.json` after split/merge/renumber.
 - R228 paper discovery: shared `batch_paths` helpers now use the manifest and paper/work evidence instead of `P*` prefixes; 17 batch scripts and bounded-screen discovery were updated. Participant-derived folder names such as `01-…` no longer silently skip stages.
 - R227 nonexistence efficiency: `confirm_nonexistence.py` now runs unresolved works concurrently with per-work and wall-clock timeouts, records deadline-skipped works as `search_incomplete`, and reuses the shared resolver/search/link caches.
 - R226 acquisition reliability: `fetch_open_sources.py` now runs each work in a killable child process with a hard per-work timeout, writes results atomically as they finish, and no longer blocks behind a 25-work slice barrier. Timeouts are recorded as `work_timeout` limitations and remain retryable.

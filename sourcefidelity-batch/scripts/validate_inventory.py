@@ -117,9 +117,10 @@ def validate(cand, inv, strict=False):
     """Errors, warnings and counts for one inventory; writes nothing."""
     census_errors = []
     if strict and isinstance(cand, dict) and cand.get("citation_census"):
-        census_errors = citation_census.validate(cand.get("citation_census"))
+        census = citation_census.sync_to_inventory(cand.get("citation_census"), inv)
+        census_errors = citation_census.validate(census)
         known = {item.get("id") for item in (inv.get("occurrences") or [])}
-        for row in (cand.get("citation_census") or {}).get("markers") or []:
+        for row in (census or {}).get("markers") or []:
             if row.get("disposition") == "resolved" and row.get("citation_id") not in known:
                 census_errors.append(
                     f"citation marker {row.get('id')}: resolved citation "

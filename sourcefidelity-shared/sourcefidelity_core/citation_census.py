@@ -83,6 +83,70 @@ def reconcile(census, citations):
                        "unresolved": len(census) - resolved}}
 
 
+def _occurrence_matches(row, occurrence):
+    if occurrence.get("paragraph_id") != row.get("paragraph_id"):
+        return False
+    own = _norm(row.get("marker"))
+    marker = _norm(occurrence.get("marker"))
+    if own and marker and (own == marker or own in marker or marker in own):
+        return True
+    try:
+        return bool(row.get("start", 0) < occurrence.get("end", 0)
+                    and occurrence.get("start", 0) < row.get("end", 0))
+    except TypeError:
+        return False
+
+
+def sync_to_inventory(census, inventory):
+    """Return a copy whose resolved IDs point at final inventory C IDs.
+
+    Candidate IDs (`X#`) stop being the authoritative occurrence ID once the
+    worker splits, merges or renumbers them.  Re-resolve through
+    `source_candidate_id`/`candidate_id`, then fall back to the marker evidence
+    itself.  This mutates nothing and never invents a match.
+    """
+    if not isinstance(census, dict):
+        return census
+    markers = [dict(row) for row in (census.get("markers") or [])
+               if isinstance(row, dict)]
+    occurrences = [item for item in
+                   ((inventory or {}).get("occurrences") or [])
+                   if isinstance(item, dict)]
+    known = {item.get("id") for item in occurrences if item.get("id")}
+    by_candidate = {}
+    for item in occurrences:
+        for field in ("source_candidate_id", "candidate_id"):
+            candidate = str(item.get(field) or "")
+            if candidate:
+                by_candidate.setdefault(candidate, []).append(item)
+
+    def best_match(row, pool):
+        for occurrence in pool:
+            if _occurrence_matches(row, occurrence):
+                return occurrence
+        return None
+
+    for row in markers:
+        current = str(row.get("citation_id") or "")
+        if current in known:
+            row["disposition"] = "resolved"
+            continue
+        match = best_match(row, by_candidate.get(current) or [])
+        if match is None:
+            match = best_match(row, occurrences)
+        if match is not None:
+            row["citation_id"] = match.get("id", "")
+            row["disposition"] = "resolved"
+        elif row.get("disposition") == "resolved":
+            row["citation_id"] = ""
+            row["disposition"] = "unresolved"
+    resolved = sum(1 for row in markers if row.get("disposition") == "resolved")
+    counts = dict(census.get("counts") or {})
+    counts.update({"markers": len(markers), "resolved": resolved,
+                   "unresolved": len(markers) - resolved})
+    return {**census, "markers": markers, "counts": counts}
+
+
 def validate(census):
     errors = []
     if not isinstance(census, dict) or "markers" not in census:

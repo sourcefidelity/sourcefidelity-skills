@@ -13952,6 +13952,41 @@ class CitationCensusTests(unittest.TestCase):
 
 
 
+class CensusInventorySyncTests(unittest.TestCase):
+    """R229: stale candidate census IDs resolve through the final inventory."""
+
+    def test_sync_to_inventory_maps_candidate_ids_to_final_ids(self):
+        census = {"markers": [
+            {"id": "M1", "paragraph_id": "P1", "marker": "(Doe, 2020)",
+             "citation_id": "X1", "disposition": "resolved"}],
+            "counts": {"markers": 1, "resolved": 1, "unresolved": 0}}
+        synced = core_citation_census.sync_to_inventory(census, {"occurrences": [
+            {"id": "C7", "paragraph_id": "P1", "marker": "(Doe, 2020)",
+             "source_candidate_id": "X1"}]})
+        self.assertEqual(synced["markers"][0]["citation_id"], "C7")
+        self.assertEqual(synced["counts"], {"markers": 1, "resolved": 1,
+                                            "unresolved": 0})
+
+    def test_strict_accepts_census_after_inventory_renumber(self):
+        cand = {"paragraphs": [{"id": "p1", "text": "Claim (Doe, 2020) holds."}],
+                "citations": [{"id": "X1", "paragraph_id": "p1",
+                               "marker": "(Doe, 2020)"}],
+                "references": [],
+                "citation_census": {
+                    "schema": "citation-census-v1",
+                    "markers": [{"id": "M1", "paragraph_id": "p1",
+                                 "marker": "(Doe, 2020)", "citation_id": "X1",
+                                 "disposition": "resolved"}],
+                    "counts": {"markers": 1, "resolved": 1, "unresolved": 0}}}
+        inv = {"occurrences": [{"id": "C1", "paragraph_id": "p1",
+                                "marker": "(Doe, 2020)", "statement": "Claim",
+                                "cited_r_ids": [], "source_candidate_id": "X1"}],
+               "references": [], "dispositions": {"X1": "confirmed"},
+               "coverage": {"paragraphs_scanned": ["p1"]}}
+        result = vi.validate(cand, inv, strict=True)
+        self.assertTrue(result["ok"], result["errors"])
+
+
 class SecondaryCitationTests(unittest.TestCase):
     """P2.6: unattributed secondary citation and wider reported-viewpoint cues."""
 
