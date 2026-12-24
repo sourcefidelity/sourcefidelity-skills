@@ -10758,9 +10758,48 @@ class ConfirmNonexistenceTests(unittest.TestCase):
                                "results": [{"title": "Actual release title",
                                             "author": "Agency", "year": "2025",
                                             "matched": True,
-                                            "submitted_details_match": False}]},
+                               "submitted_details_match": False}]},
                          archive={"found": True})
         self.assertEqual(out["state"], "citation_conflict")
+
+    def test_worker_timeout_is_search_incomplete(self):
+        with mock.patch.object(cn.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("worker", 1)):
+            result = cn._run_work_subprocess(
+                self._record(), {}, "review@example.org", "", 1)
+        self.assertEqual(result["verdict"]["state"], "search_incomplete")
+        self.assertEqual(result["verdict"]["skipped"], "work_timeout")
+
+    def test_deadline_skips_remaining_work_without_nonexistent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "source_registry.json").write_text(json.dumps({"works": {
+                "first": {"identity": {"title": "First work", "author": "Doe",
+                                       "year": "2020", "kind": "article"}},
+                "second": {"identity": {"title": "Second work", "author": "Roe",
+                                        "year": "2020", "kind": "article"}}}}),
+                encoding="utf-8")
+
+            def fake(record, host, mailto, root_dir, timeout):
+                time.sleep(1.1)
+                return {"kind": "article",
+                        "verdict": {"state": "search_incomplete",
+                                    "confidence": "probable",
+                                    "routes": [], "decisive_signals": []},
+                        "resolver": {}, "host_row": {}, "archive": {}}
+
+            buf = io.StringIO()
+            with mock.patch.object(cn, "_run_work_subprocess", side_effect=fake), \
+                    redirect_stdout(buf):
+                code = cn.main(["--batch", tmp, "--workers", "1",
+                                "--deadline-seconds", "1", "--work-timeout", "5"])
+            out = json.loads(buf.getvalue())
+            registry = json.loads((root / "source_registry.json").read_text())
+        self.assertEqual(code, 0)
+        self.assertEqual(out["second"]["state"], "search_incomplete")
+        self.assertEqual(out["second"]["skipped"], "deadline_reached")
+        self.assertNotEqual(registry["works"]["second"].get("identity_status"),
+                            "nonexistent")
 
 
 class NonexistenceIntegrationTests(unittest.TestCase):

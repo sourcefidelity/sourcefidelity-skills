@@ -2,7 +2,8 @@
 """Confirm whether uncited works exist, using the complete-search standard.
 
     python3 -I confirm_nonexistence.py --batch ROOT [--host-search FILE]
-        [--keys K1,K2] [--limit N] [--plan] [--dry-run]
+        [--keys K1,K2] [--limit N] [--workers N] [--deadline-seconds S]
+        [--work-timeout S] [--plan] [--dry-run]
 
 The pre-pass queries the bibliographic resolver (Crossref, DOI, K10plus/DNB/BnF,
 journal volume listings), OpenAlex, the submitted link and the Wayback machine.
@@ -24,8 +25,12 @@ import json
 import os
 import pathlib
 import re
+import subprocess
 import sys
+import time
 import unicodedata
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REVIEW = os.path.join(os.path.dirname(os.path.dirname(HERE)), "sourcefidelity-review", "scripts")
@@ -365,6 +370,10 @@ def _text(identity):
 def _resolver_for(parsed, kind):
     """Crossref candidates plus the kind-specific affirmative check."""
     result = {"identity": "", "contents": {}, "search": [], "notes": [], "doi": {}}
+    if rd.CACHE_ROOT:
+        cache_root = rd.CACHE_ROOT
+    else:
+        cache_root = ""
     doi = parsed.get("doi") or ""
     if not doi:
         found = re.search(r"10\.\d{4,9}/[^\s\"'<>]+", parsed.get("entry", ""))
@@ -372,14 +381,21 @@ def _resolver_for(parsed, kind):
             doi = found.group(0).rstrip(".,;")
     if doi:
         try:
-            meta = rd.crossref_by_doi(doi)
+            meta = rd.crossref_by_doi_cached(doi)
             result["doi"] = {"status": "found", "title": meta.get("title", ""),
                              "author": (meta.get("authors") or [""])[0] if meta.get("authors") else "",
                              "year": meta.get("year", "")}
         except Exception:  # noqa: BLE001 - 404 is the useful answer here
             result["doi"] = {"status": "not_found"}
     try:
-        candidates = rd.crossref_search(parsed)
+        key = rd.identity_key(parsed) if cache_root else ""
+        cached = rd.cache_get("crossref_search", key) if key else None
+        if cached is not None:
+            candidates = cached
+        else:
+            candidates = rd.crossref_search(parsed)
+            if key:
+                rd.cache_put("crossref_search", key, candidates)
     except Exception as exc:  # noqa: BLE001
         candidates = []
         result["notes"].append(f"crossref search failed: {type(exc).__name__}")
@@ -388,7 +404,7 @@ def _resolver_for(parsed, kind):
                          "doi": c.get("doi", "")} for c in candidates]
     if kind == "article":
         try:
-            contents = rd.contents_check(parsed)
+            contents = rd.contents_check_cached(parsed)
         except Exception as exc:  # noqa: BLE001
             contents = {"status": "search_incomplete", "note": type(exc).__name__}
         result["contents"] = contents
@@ -419,6 +435,10 @@ def _resolver_for(parsed, kind):
 
 
 def collect(record, out_dir, host, mailto):
+    if not rd.CACHE_ROOT:
+        candidate = os.path.join(os.path.abspath(str(out_dir or "")), "_work")
+        if os.path.isdir(candidate):
+            rd.CACHE_ROOT = candidate
     identity = record.get("identity") or {}
     text = _text(identity)
     clean = (text.replace("\u2010", "-").replace("\u2011", "-")
@@ -471,7 +491,65 @@ def plan_queries(identity):
             for i, q in enumerate(dict.fromkeys(q for q in queries if q))]
 
 
+def _skipped_verdict(note):
+    return {"state": "search_incomplete", "confidence": "", "routes": [],
+            "decisive_signals": [], "skipped": note}
+
+
+def _worker_main():
+    """Internal CLI worker: assess one registry record and print its result."""
+    try:
+        payload = json.load(sys.stdin)
+        record = payload["record"]
+    except (ValueError, KeyError, TypeError) as exc:
+        json.dump({"kind": "", "verdict": _skipped_verdict(
+            "worker_input:" + type(exc).__name__)}, sys.stdout)
+        return 0
+    root = payload.get("root") or ""
+    host = payload.get("host") or {}
+    mailto = payload.get("mailto") or "review@example.org"
+    resolver, openalex, host_row, link, archive, kind = collect(
+        record, root, host, mailto)
+    verdict = evaluate(record, resolver, openalex, host_row, link, archive)
+    json.dump({"kind": kind, "verdict": verdict, "resolver": resolver,
+               "host_row": host_row, "archive": archive},
+              sys.stdout, ensure_ascii=False)
+    return 0
+
+
+def _run_work_subprocess(record, host, mailto, root, timeout):
+    """Assess one work in a killable child process."""
+    if not timeout or timeout <= 0:
+        resolver, openalex, host_row, link, archive, kind = collect(
+            record, root, host, mailto)
+        return {"kind": kind,
+                "verdict": evaluate(record, resolver, openalex, host_row, link, archive),
+                "resolver": resolver, "host_row": host_row, "archive": archive}
+    payload = {"record": record, "host": host, "mailto": mailto, "root": root}
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-I", os.path.abspath(__file__), "--worker"],
+            input=json.dumps(payload, ensure_ascii=False), capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=float(timeout))
+    except subprocess.TimeoutExpired:
+        return {"kind": "", "verdict": _skipped_verdict("work_timeout")}
+    if proc.returncode != 0:
+        return {"kind": "", "verdict": _skipped_verdict("worker_failed"),
+                "detail": (proc.stderr or "")[-200:]}
+    try:
+        result = json.loads(proc.stdout)
+    except ValueError:
+        return {"kind": "", "verdict": _skipped_verdict("worker_bad_output"),
+                "detail": (proc.stderr or proc.stdout or "")[-200:]}
+    return result if isinstance(result, dict) else {
+        "kind": "", "verdict": _skipped_verdict("worker_bad_output")}
+
+
 def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if list(argv) == ["--worker"]:
+        return _worker_main()
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--batch", required=True)
@@ -482,6 +560,11 @@ def main(argv=None):
     parser.add_argument("--plan", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--mailto", default="review@example.org")
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--deadline-seconds", type=int, default=0,
+                        help="wall-clock budget for the pass; 0 means no deadline")
+    parser.add_argument("--work-timeout", type=int, default=90,
+                        help="hard per-work timeout in seconds; 0 disables the child process")
     args = parser.parse_args(argv)
 
     root = pathlib.Path(args.batch)
@@ -491,7 +574,7 @@ def main(argv=None):
     host = json.loads(pathlib.Path(args.host_search).read_text(encoding="utf-8")) \
         if args.host_search else {}
     out = {}
-    done = 0
+    eligible = []
     for key, record in works.items():
         if wanted and key not in wanted:
             continue
@@ -499,8 +582,6 @@ def main(argv=None):
             continue
         if record.get("identity_status") == "nonexistent":
             continue
-        if args.limit and done >= args.limit:
-            break
         identity = record.get("identity") or {}
         out[key] = {"source_key": key, "paper": (record.get("papers") or [""])[0],
                     "kind": identity.get("kind") or record.get("work_kind", ""),
@@ -508,11 +589,21 @@ def main(argv=None):
         if args.plan:
             out[key]["queries"] = plan_queries(identity)
             continue
-        resolver, openalex, host_row, link, archive, kind = collect(record, str(root), host, args.mailto)
+        eligible.append((key, record))
+
+    def apply_result(key, record, result):
+        kind = result.get("kind") or ""
+        verdict = result.get("verdict") or _skipped_verdict("missing_result")
+        resolver = result.get("resolver") or {}
+        host_row = result.get("host_row") or {}
+        archive = result.get("archive") or {}
+        identity = record.get("identity") or {}
         record["_inferred_kind"] = kind
-        verdict = evaluate(record, resolver, openalex, host_row, link, archive)
-        out[key].update({"state": verdict["state"], "confidence": verdict["confidence"],
-                         "routes": verdict["routes"], "decisive_signals": verdict["decisive_signals"]})
+        out[key].update({"state": verdict["state"], "confidence": verdict.get("confidence", ""),
+                         "routes": verdict.get("routes", []),
+                         "decisive_signals": verdict.get("decisive_signals", [])})
+        if verdict.get("skipped"):
+            out[key]["skipped"] = verdict["skipped"]
         if verdict["state"] in ("confirmed_absent", "not_found_after_search"):
             record["identity_status"] = "nonexistent"
             record["nonexistence"] = {
@@ -527,7 +618,50 @@ def main(argv=None):
             }
         elif verdict["state"] == "citation_conflict":
             record["identity_status"] = "bibliographic_conflict"
-        done += 1
+
+    if not args.plan and eligible:
+        if args.limit:
+            eligible = eligible[:args.limit]
+        workers = max(1, int(args.workers or 1))
+        work_timeout = max(0.0, float(args.work_timeout or 0))
+        started = time.monotonic()
+        deadline_reached = False
+        pending = deque(eligible)
+        active = {}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while pending or active:
+                while pending and len(active) < workers and not deadline_reached:
+                    if args.deadline_seconds and time.monotonic() - started >= args.deadline_seconds:
+                        deadline_reached = True
+                        break
+                    key, record = pending.popleft()
+                    timeout = work_timeout
+                    if args.deadline_seconds:
+                        remaining = args.deadline_seconds - (time.monotonic() - started)
+                        if remaining <= 0:
+                            deadline_reached = True
+                            pending.appendleft((key, record))
+                            break
+                        timeout = min(timeout, remaining) if timeout > 0 else remaining
+                    active[pool.submit(_run_work_subprocess, record, host,
+                                       args.mailto, str(root), timeout)] = (key, record)
+                if not active:
+                    break
+                done, _ = wait(active, timeout=1.0, return_when=FIRST_COMPLETED)
+                for future in done:
+                    key, record = active.pop(future)
+                    try:
+                        result = future.result()
+                    except Exception as exc:  # noqa: BLE001 - one work cannot stop the pass
+                        result = {"kind": "", "verdict": _skipped_verdict(
+                            "worker_error:" + type(exc).__name__)}
+                    apply_result(key, record, result)
+                if args.deadline_seconds and time.monotonic() - started >= args.deadline_seconds:
+                    deadline_reached = True
+        for key, _record in pending:
+            out[key].update({"state": "search_incomplete", "confidence": "",
+                             "routes": [], "decisive_signals": [],
+                             "skipped": "deadline_reached"})
     if not args.plan and not args.dry_run:
         registry["works"] = works
         registry_store.save(str(root), registry)
