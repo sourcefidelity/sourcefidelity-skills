@@ -3658,7 +3658,9 @@ class RetrievalPortTests(unittest.TestCase):
                                    return_value={"access_url": "https://example.org/t"}):
                 with mock.patch.object(fos.transport, "get_text",
                                        return_value=(long_text, {})):
-                    summary = fos.collect(tmp)
+                    with mock.patch.object(fos, "_resolve_with_timeout",
+                                           side_effect=lambda record, timeout: fos.resolve(record)):
+                        summary = fos.collect(tmp)
             index = json.load(open(os.path.join(tmp, "_work", "open_sources.json")))
             text = open(index["k1"]["text_path"], encoding="utf-8").read()
         self.assertEqual(summary["open_text"], 1)
@@ -11985,7 +11987,7 @@ class OpenSourceRetryTests(unittest.TestCase):
     def test_transient_failure_is_retried_and_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._root(tmp, 1)
-            with mock.patch.object(fos, "resolve", return_value={
+            with mock.patch.object(fos, "_resolve_with_timeout", return_value={
                     "provider": "openalex", "access_url": "https://example.test/pdf",
                     "classification": "full_text", "text": "Full source text " * 50}):
                 result = fos.collect(tmp, workers=1)
@@ -11998,12 +12000,69 @@ class OpenSourceRetryTests(unittest.TestCase):
     def test_retry_cap_stops_repeated_transient_failures(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._root(tmp, 2)
-            with mock.patch.object(fos, "resolve", return_value={
+            with mock.patch.object(fos, "_resolve_with_timeout", return_value={
                     "provider": "", "access_url": "", "limitation": "HTTP 403 blocked"}):
                 result = fos.collect(tmp, workers=1)
         self.assertEqual(result["eligible"], 0)
         self.assertEqual(result["processed"], 0)
         self.assertEqual(result["retryable"], 0)
+
+
+class OpenAcquisitionTimeoutTests(unittest.TestCase):
+    """R226: a stalled work gets a hard timeout and results stream to disk."""
+
+    def _root(self, tmp, works):
+        root = Path(tmp)
+        (root / "_work").mkdir(parents=True)
+        (root / "source_registry.json").write_text(json.dumps({"works": works}),
+                                                   encoding="utf-8")
+        return root
+
+    def test_work_timeout_becomes_a_limitation(self):
+        with mock.patch.object(fos.subprocess, "run",
+                               side_effect=subprocess.TimeoutExpired("worker", 1)):
+            result = fos._resolve_with_timeout({"identity": {"title": "A title"}}, 1)
+        self.assertEqual(result["limitation"], "work_timeout")
+        self.assertTrue(result["timed_out"])
+
+    def test_completed_work_is_persisted_before_the_next_starts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            works = {"first": {"citation_count": 1,
+                               "identity": {"title": "First title"}},
+                     "second": {"citation_count": 1,
+                                "identity": {"title": "Second title"}}}
+            root = self._root(tmp, works)
+
+            def fake(record, timeout):
+                title = record["identity"]["title"]
+                if title == "Second title":
+                    index = json.loads((root / "_work" / "open_sources.json").read_text())
+                    return {"provider": "test", "limitation":
+                            "saw_first" if "first" in index else "missing_first"}
+                return {"provider": "test", "limitation": "first_done"}
+
+            with mock.patch.object(fos, "_resolve_with_timeout", side_effect=fake):
+                result = fos.collect(str(root), workers=1, work_timeout=5)
+            index = json.loads((root / "_work" / "open_sources.json").read_text())
+        self.assertEqual(result["processed"], 2)
+        self.assertEqual(index["second"]["limitation"], "saw_first")
+
+    def test_timed_out_work_is_recorded_and_other_work_continues(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            works = {"slow": {"citation_count": 1, "identity": {"title": "Slow title"}},
+                     "fast": {"citation_count": 1, "identity": {"title": "Fast title"}}}
+            root = self._root(tmp, works)
+            outcomes = {"Slow title": {"provider": "", "access_url": "",
+                                       "limitation": "work_timeout", "timed_out": True},
+                        "Fast title": {"provider": "test", "limitation": "fast_done"}}
+            with mock.patch.object(fos, "_resolve_with_timeout",
+                                   side_effect=lambda record, timeout:
+                                   outcomes[record["identity"]["title"]]):
+                result = fos.collect(str(root), workers=2, work_timeout=5)
+            index = json.loads((root / "_work" / "open_sources.json").read_text())
+        self.assertEqual(result["processed"], 2)
+        self.assertTrue(index["slow"].get("timed_out"))
+        self.assertEqual(index["fast"]["limitation"], "fast_done")
 
 
 

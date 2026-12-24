@@ -16,9 +16,11 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 import urllib.parse
 import tempfile
 from pathlib import Path
@@ -298,8 +300,49 @@ def resolve(record):
             "limitation": limitation}
 
 
+def _worker_main():
+    """Internal CLI worker: read one registry record and print its result."""
+    try:
+        record = json.load(sys.stdin)
+    except ValueError as exc:
+        json.dump({"provider": "", "access_url": "",
+                   "limitation": "worker_input:" + type(exc).__name__}, sys.stdout)
+        return 0
+    try:
+        result = resolve(record)
+    except Exception as exc:  # noqa: BLE001 - report the failure as a limitation
+        result = {"provider": "", "access_url": "",
+                  "limitation": "worker_error:" + type(exc).__name__}
+    json.dump(result, sys.stdout, ensure_ascii=False)
+    return 0
+
+
+def _resolve_with_timeout(record, timeout):
+    """Run one work in a killable child process; return a limitation on timeout."""
+    if not timeout or timeout <= 0:
+        return resolve(record)
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-I", os.path.abspath(__file__), "--worker"],
+            input=json.dumps(record, ensure_ascii=False), capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=float(timeout))
+    except subprocess.TimeoutExpired:
+        return {"provider": "", "access_url": "", "limitation": "work_timeout",
+                "timed_out": True}
+    if proc.returncode != 0:
+        return {"provider": "", "access_url": "", "limitation": "worker_failed",
+                "detail": (proc.stderr or "")[-200:]}
+    try:
+        result = json.loads(proc.stdout)
+    except ValueError:
+        return {"provider": "", "access_url": "", "limitation": "worker_bad_output",
+                "detail": (proc.stderr or proc.stdout or "")[-200:]}
+    return result if isinstance(result, dict) else {
+        "provider": "", "access_url": "", "limitation": "worker_bad_output"}
+
+
 def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
-            deadline_seconds=0):
+            deadline_seconds=0, work_timeout=120):
     started = time.monotonic()
     works = registry_works(root)
     allowlist_path = os.path.join(root, "_work", "uncited-allowlist.json")
@@ -337,57 +380,91 @@ def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
         if not identity_of(record)["title"]:
             continue
         eligible.append((key, record))
-    slice_size = max(1, int(slice_size or 25))
     workers = max(1, int(workers or 1))
+    work_timeout = max(0.0, float(work_timeout or 0))
     found = sum(1 for value in index.values()
                 if value.get("classification") == "full_text")
     limited = len(index) - found
     processed = 0
-    for offset in range(0, len(eligible), slice_size):
-        if deadline_seconds and time.monotonic() - started >= deadline_seconds:
-            break
-        batch = eligible[offset:offset + slice_size]
-        if dry_run:
-            for _key, record in batch:
-                resolve(record)
-                processed += 1
-            continue
-        with ThreadPoolExecutor(max_workers=min(workers, len(batch))) as pool:
-            futures = {pool.submit(resolve, record): (key, record)
-                       for key, record in batch}
-            for future in as_completed(futures):
-                key, _record = futures[future]
-                try:
-                    result = future.result()
-                except Exception as exc:  # noqa: BLE001 - one work cannot stop the slice
-                    result = {"provider": "", "access_url": "",
-                              "limitation": type(exc).__name__}
-                if result.get("text"):
-                    prior_attempts = int((index.get(key) or {}).get("attempts") or 0)
-                    index[key] = store_text(root, key, result["provider"],
-                                            result["access_url"], result["text"],
-                                            result["classification"])
-                    index[key]["attempts"] = prior_attempts
-                    found += 1
-                else:
-                    limitation = result.get("limitation", "")
-                    index[key] = {"provider": result.get("provider", ""),
-                                  "access_url": result.get("access_url", ""),
-                                  "classification": "unavailable",
-                                  "limitation": limitation,
-                                  "attempts": int((index.get(key) or {}).get("attempts") or 0) + 1,
-                                  "failure_class": core_acquisition.failure_class(
-                                      result.get("http_status"), limitation,
-                                      result.get("fetch_state", ""))}
-                    limited += 1
-                processed += 1
-        with open(index_path, "w", encoding="utf-8") as handle:
+    deadline_reached = False
+
+    def write_index():
+        temporary = index_path + ".tmp"
+        with open(temporary, "w", encoding="utf-8") as handle:
             json.dump(index, handle, ensure_ascii=False, indent=1)
+        os.replace(temporary, index_path)
+
+    def record_result(key, result):
+        nonlocal found, limited, processed
+        if result.get("text"):
+            prior_attempts = int((index.get(key) or {}).get("attempts") or 0)
+            index[key] = store_text(root, key, result["provider"],
+                                    result["access_url"], result["text"],
+                                    result["classification"])
+            index[key]["attempts"] = prior_attempts
+            found += 1
+        else:
+            limitation = result.get("limitation", "")
+            index[key] = {"provider": result.get("provider", ""),
+                          "access_url": result.get("access_url", ""),
+                          "classification": "unavailable",
+                          "limitation": limitation,
+                          "attempts": int((index.get(key) or {}).get("attempts") or 0) + 1,
+                          "failure_class": core_acquisition.failure_class(
+                              result.get("http_status"), limitation,
+                              result.get("fetch_state", ""))}
+            if result.get("timed_out"):
+                index[key]["timed_out"] = True
+            limited += 1
+        processed += 1
+        write_index()
+
+    if dry_run:
+        for _key, record in eligible:
+            resolve(record)
+            processed += 1
+    else:
+        pending = deque(eligible)
+        active = {}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            while pending or active:
+                while pending and len(active) < workers:
+                    if deadline_seconds and time.monotonic() - started >= deadline_seconds:
+                        deadline_reached = True
+                        pending.clear()
+                        break
+                    key, record = pending.popleft()
+                    timeout = work_timeout
+                    if deadline_seconds:
+                        remaining = deadline_seconds - (time.monotonic() - started)
+                        if remaining <= 0:
+                            deadline_reached = True
+                            pending.clear()
+                            break
+                        timeout = min(timeout, remaining) if timeout > 0 else remaining
+                    active[pool.submit(_resolve_with_timeout, record, timeout)] = key
+                if not active:
+                    break
+                done, _ = wait(active, timeout=1.0, return_when=FIRST_COMPLETED)
+                for future in done:
+                    key = active.pop(future)
+                    try:
+                        result = future.result()
+                    except Exception as exc:  # noqa: BLE001 - one work cannot stop the batch
+                        result = {"provider": "", "access_url": "",
+                                  "limitation": type(exc).__name__}
+                    record_result(key, result)
+                if deadline_seconds and time.monotonic() - started >= deadline_seconds:
+                    deadline_reached = True
+                    pending.clear()
+        write_index()
     result = {"works": len(works), "eligible": len(eligible),
               "retryable": len(retry_keys),
               "processed": processed, "open_text": found, "limited": limited,
               "uncited_skipped": uncited, "dry_run": dry_run,
-              "workers": workers, "slice_size": slice_size,
+              "workers": workers, "work_timeout": work_timeout,
+              "slice_size": max(1, int(slice_size or 25)),
+              "deadline_reached": deadline_reached,
               "wall_seconds": round(time.monotonic() - started, 3)}
     Path(os.path.join(root, "_work", "acquisition_metrics.json")).write_text(
         json.dumps({"schema": "acquisition-metrics-v1", **result}, indent=1) + "\n",
@@ -395,7 +472,11 @@ def collect(root, limit=0, dry_run=False, only=(), workers=1, slice_size=25,
     return result
 
 
-def main():
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    if list(argv) == ["--worker"]:
+        return _worker_main()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--batch", required=True)
     ap.add_argument("--limit", type=int, default=0)
@@ -403,14 +484,18 @@ def main():
     ap.add_argument("--only", default="",
                     help="comma-separated source keys; default all unresolved works")
     ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--slice-size", type=int, default=25)
+    ap.add_argument("--slice-size", type=int, default=25,
+                    help="retained for compatibility; results stream per work now")
     ap.add_argument("--deadline-seconds", type=int, default=900,
                     help="wall-clock budget; 0 means no deadline")
-    args = ap.parse_args()
+    ap.add_argument("--work-timeout", type=int, default=120,
+                    help="hard per-work timeout in seconds; 0 disables the child process")
+    args = ap.parse_args(argv)
     only = tuple(part.strip() for part in args.only.split(",") if part.strip())
     print(json.dumps(collect(os.path.abspath(args.batch), args.limit,
                              args.dry_run, only, args.workers,
-                             args.slice_size, args.deadline_seconds), indent=1))
+                             args.slice_size, args.deadline_seconds,
+                             args.work_timeout), indent=1))
     return 0
 
 
