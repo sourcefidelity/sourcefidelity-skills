@@ -202,7 +202,8 @@ def escalate_emit(args):
     root = _root(args)
     _alias(root)
     claim_escalation.emit(str(root), _keys("P1"), "non-supports", with_reserve=True,
-                          with_recovery=True)
+                          with_recovery=True, reserve_limit=int(getattr(args, "reserve_limit", 4)),
+                          cost_cap=bool(getattr(args, "cost_cap", False)))
     work = root / "_work" / "P1"
     requests = sorted((work / "escalation-requests").glob("*.request.json"))
     groups = max(1, int(args.groups))
@@ -335,6 +336,8 @@ def main(argv=None):
     modes.add_parser("record-single")
     p = modes.add_parser("escalate-emit")
     p.add_argument("--groups", type=int, default=2)
+    p.add_argument("--reserve-limit", type=int, default=4)
+    p.add_argument("--cost-cap", action="store_true")
     modes.add_parser("escalate-record")
     modes.add_parser("finalize")
     p = modes.add_parser("dossier")

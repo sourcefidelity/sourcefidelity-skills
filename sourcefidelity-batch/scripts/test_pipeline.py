@@ -14724,6 +14724,16 @@ class ReserveClaimPacketTests(unittest.TestCase):
             decoded = bounded_request.decode(core_claim.request_bytes(reserve))
             self.assertEqual(decoded["claim"], packet["claim"])
 
+    def test_reserve_budget_is_tiered_by_claim_coverage(self):
+        low = {"claim": "Quantum entanglement improves superconducting photon detectors.",
+               "passages": [{"text": "The directive creates a single market for media services."}]}
+        high = {"claim": "The directive creates a single market for media services.",
+                "passages": [{"text": "The directive creates a single market for media services."}]}
+        self.assertEqual(core_claim.reserve_request_budget(low),
+                         core_claim.MAX_WIDE_RESERVE_BYTES)
+        self.assertEqual(core_claim.reserve_request_budget(high),
+                         core_claim.MAX_RESERVE_REQUEST_BYTES)
+
     def test_borderline_only_gets_reserve_pass(self):
         self.assertTrue(core_claim.needs_reserve("Qualified or Mixed"))
         self.assertTrue(core_claim.needs_reserve("Not Judged"))

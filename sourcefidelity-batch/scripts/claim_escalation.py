@@ -72,9 +72,22 @@ def _targets(root, keys, policy="not-judged"):
             yield folder, work, cid, oid, packet, item
 
 
-def emit(root, keys=(), policy="not-judged", with_reserve=False, with_recovery=False):
+def cost_cap_skip(packet, judgment):
+    """Skip a reserve lookup when the first packet already covers the claim well."""
+    coverage = core.packet_claim_coverage(packet)
+    if judgment == "Not Supported" and coverage >= 0.75:
+        return True
+    if judgment == "Qualified or Mixed" and coverage >= 0.65:
+        return True
+    return False
+
+
+def emit(root, keys=(), policy="not-judged", with_reserve=False, with_recovery=False,
+         reserve_limit=4, cost_cap=False):
     summary = {}
     for folder, work, cid, oid, packet, item in _targets(root, keys, policy):
+        if cost_cap and cost_cap_skip(packet, item.get("judgment")):
+            continue
         prior_path = assess_claims.claim_record(work, cid)
         request_path = work / "panel-requests" / (cid + ".request.json")
         if not request_path.exists():
@@ -90,7 +103,7 @@ def emit(root, keys=(), policy="not-judged", with_reserve=False, with_recovery=F
                 spec = next(spec for claim, spec in core.claim_specs(inventory, plan)
                             if claim == cid)
                 enriched, _why = core.reserve_packet_for(
-                    task, inventory, occurrence, cid, spec, packet)
+                    task, inventory, occurrence, cid, spec, packet, limit=reserve_limit)
                 if enriched is not None:
                     envelope = json.loads(core.request_bytes(enriched).decode("utf-8"))
             except (OSError, ValueError, StopIteration):
