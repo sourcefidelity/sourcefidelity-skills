@@ -151,6 +151,9 @@ def annotate_findings(findings):
             claims[0]["status"] = status
         row["claim_status"] = status
         row["claim_coverage"] = claims
+        if not any(row.get(field) for field in
+                   ("academic_practice", "issue_type", "issue_types", "flags", "b_issue")):
+            row["academic_practice"] = ["uncited substantive passage"]
         uncited.append(row)
     updated["uncited"] = uncited
     occurrences = []
