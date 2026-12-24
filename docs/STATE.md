@@ -8,13 +8,13 @@
 - Direct review is the default. The bounded multi-worker path is research-only and is not enabled by default.
 - Release version is 1.1.2 (`VERSION`, `latest.json`).
 - The source-fidelity skills, shared core, installer scripts and tests are present in the public repository.
-- R200 (public history scrub) is active: the rewritten tree has no real report IDs, internal batch paths or review case narratives.
+- R200 (public history scrub) is complete: the rewritten tree and reachable history carry no report IDs, internal batch paths or review case narratives; a fresh clone audit passed.
 - The three offline test suites are the verification gate; `scripts/check_docs.py` validates repository documentation.
 
 ## 2. Verification record
 
 - `sourcefidelity-batch/scripts/test_pipeline.py` — 1059 tests passing at the last local run.
-- `scripts/check_docs.py` — passes after the R200 document scrub.
+- `scripts/check_docs.py` — passes; all three suites pass; fresh-clone audit passed after the R200 rewrite.
 - Historical verification notes and development-case details are kept in the private review workspace rather than the public repository.
 
 ## 3. Known limitations and risks

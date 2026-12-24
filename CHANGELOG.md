@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- R200 public history scrub: remove report identifiers, internal batch paths and review-specific case narratives from the public tree and history; rewrite refs and tags; verify with a fresh clone.
+- R200 public history scrub completed: all report identifiers, internal batch paths and review-specific case narratives were removed from the public tree and history; branches and tags were rewritten and force-pushed; the docs guard, three test suites and a fresh-clone audit passed.
 
 ## 1.1.2
 

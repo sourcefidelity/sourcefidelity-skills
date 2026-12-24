@@ -7,7 +7,7 @@
 
 | ID | Work | Status | Reasoning | Next action and acceptance |
 |---|---|---|---|---|
-| R200 | Scrub the public history | In progress | The source-fidelity skill repository is public. Earlier commits contained internal report identifiers and review-specific case narratives. | Complete the history rewrite, force-push rewritten branches and tags, run the docs guard and the three test suites, and audit a fresh clone. Acceptance: no report IDs, batch paths, or paper-specific case details remain in any reachable commit, blob or message; no public fork retains the old history. |
+| R200 | Scrub the public history | Done | The source-fidelity skill repository is public. Earlier commits contained internal report identifiers and review-specific case narratives. | Completed 2026-12-24: full mirror backup, aggressive filter-repo rewrite of all branches/tags, force-push, stale merged fix branches removed, docs guard + three test suites + fresh-clone audit pass. No report IDs, batch paths or review case narratives remain in reachable history. |
 | R225 | Resume source-coverage acquisition | Potential addition | Direct review is the product default; the bounded path is frozen research. Further post-hoc acquisition is not worth doing unless the direct path is revisited. | No action. Keep the remaining research queue outside the public tree. |
 
 Completed rows and the historical work order are retained in the private review workspace. The current public repository records the active release state in `docs/STATE.md` and `CHANGELOG.md`.
