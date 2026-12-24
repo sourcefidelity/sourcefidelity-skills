@@ -165,7 +165,8 @@ def reserve_passages(task, occurrence, packet, limit=2):
         except OSError:
             continue
         clean = _PAGE_MARK.sub("", text)
-        for item in reserve_search.reserve_passages(clean, selected, limit=limit):
+        for item in reserve_search.ranked_reserve_passages(
+                clean, occurrence.get("statement") or "", selected, limit=limit):
             position = text.find(item["text"])
             if position < 0:
                 position = item.get("start", 0)
@@ -185,7 +186,7 @@ def needs_reserve(judgment):
     return judgment in ("Qualified or Mixed", "Not Judged")
 
 
-def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limit=2):
+def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limit=3):
     """Build one bounded reserve packet from unused full-text sentences, if any."""
     if packet is None:
         return None, "no first packet"
@@ -193,14 +194,25 @@ def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limi
     if not reserves:
         return None, "no unused full-text passages remain"
     reserve = {key: value for key, value in packet.items() if key != "passages"}
-    reserve["passages"] = []
+    reserve["passages"] = list(packet.get("passages") or [])
+    added = 0
     for passage in reserves:
         reserve["passages"].append(passage)
         if len(request_bytes(reserve)) > MAX_REQUEST_BYTES:
             reserve["passages"].pop()
             continue
-        if len(reserve["passages"]) >= limit:
+        added += 1
+        if added >= limit:
             break
+    if not added:
+        reserve["passages"] = []
+        for passage in reserves:
+            reserve["passages"].append(passage)
+            if len(request_bytes(reserve)) > MAX_REQUEST_BYTES:
+                reserve["passages"].pop()
+                continue
+            if len(reserve["passages"]) >= limit:
+                break
     if not reserve["passages"]:
         return None, "reserve passages exceed request budget"
     reserve["reserve_of"] = digest(packet)

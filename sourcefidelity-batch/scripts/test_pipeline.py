@@ -14588,6 +14588,19 @@ class AppMetricsAdapterTests(unittest.TestCase):
 
 
 
+class RankedReserveTests(unittest.TestCase):
+    def test_ranked_reserve_finds_supporting_sentence_and_skips_noise(self):
+        from sourcefidelity_core import reserve_search as rs
+        text = ("A number of companies established themselves in Luxembourg to broadcast to other Member States.\n\n"
+                "s o u r c e : h t t p s : / / d o i . o r g / 1 0 . 5 0 4 0 x  y y\n\n"
+                "Luxembourg therefore set up a different regulatory regime for satellite companies broadcasting abroad.")
+        rows = rs.ranked_reserve_passages(
+            text, "Many media companies established offices in Luxembourg where regulations are accommodating.")
+        self.assertTrue(rows)
+        self.assertTrue(any("A number of companies" in row["text"] for row in rows))
+        self.assertFalse(any("s o u r c e" in row["text"] for row in rows))
+
+
 class ReserveClaimPacketTests(unittest.TestCase):
     """R205: borderline bounded claims get one reserve-evidence packet."""
 
@@ -14595,7 +14608,7 @@ class ReserveClaimPacketTests(unittest.TestCase):
         text = ("=== PDF p1 | printed p1 | native ===\n"
                 "The directive creates a single market for media services.\n\n"
                 "=== PDF p2 | printed p2 | native ===\n"
-                "The Commission recommended extending broadcasting rights within the Community.")
+                "The Commission recommended that the directive extend broadcasting rights for media services.")
         extraction = os.path.join(tmp, "source.txt")
         with open(extraction, "w", encoding="utf-8") as handle:
             handle.write(text)
@@ -14670,7 +14683,7 @@ class ClaimReserveWorkflowTests(unittest.TestCase):
             "=== PDF p1 | printed p1 | native ===\n"
             "The common market creates a single market.\n\n"
             "=== PDF p2 | printed p2 | native ===\n"
-            "The Commission recommended extending broadcasting rights.", encoding="utf-8")
+            "The Commission recommended that the common market extend broadcasting rights for media services.", encoding="utf-8")
         reference = {"id": "R1", "verbatim": "Smith, A. (2020). Work."}
         task = {"candidates": {
                     "citations": [{"id": "X1", "marker": marker, "paragraph_id": "P1",

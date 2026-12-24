@@ -69,17 +69,33 @@ def _targets(root, keys, policy="not-judged"):
             yield folder, work, cid, oid, packet, item
 
 
-def emit(root, keys=(), policy="not-judged"):
+def emit(root, keys=(), policy="not-judged", with_reserve=False):
     summary = {}
     for folder, work, cid, oid, packet, item in _targets(root, keys, policy):
         prior_path = assess_claims.claim_record(work, cid)
-        if not prior_path.exists():
-            continue
         request_path = work / "panel-requests" / (cid + ".request.json")
         if not request_path.exists():
             continue
         envelope = json.loads(request_path.read_text(encoding="utf-8"))
-        prior = json.loads(prior_path.read_text(encoding="utf-8"))
+        if with_reserve:
+            try:
+                task = claim_panel.load(work / "task.json")
+                inventory = claim_panel.load(folder / "inventory.json")
+                plan = claim_panel.load(work / "claims.json")
+                occurrence = next(item for item in inventory.get("occurrences", [])
+                                  if item.get("id") == oid)
+                spec = next(spec for claim, spec in core.claim_specs(inventory, plan)
+                            if claim == cid)
+                enriched, _why = core.reserve_packet_for(
+                    task, inventory, occurrence, cid, spec, packet)
+                if enriched is not None:
+                    envelope = json.loads(core.request_bytes(enriched).decode("utf-8"))
+            except (OSError, ValueError, StopIteration):
+                pass
+        prior = (json.loads(prior_path.read_text(encoding="utf-8"))
+                 if prior_path.exists()
+                 else {"judgment": item.get("judgment"),
+                       "reason": "no valid first response", "evidence": []})
         target = work / "escalation-requests" / (cid + ".request.json")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps({
@@ -144,11 +160,13 @@ def main(argv=None):
     parser.add_argument("--keys", default="")
     parser.add_argument("--policy", choices=("not-judged", "non-supports"),
                         default="not-judged")
+    parser.add_argument("--reserve-evidence", action="store_true",
+                        help="attach ranked unused passages to escalation packets")
     parser.add_argument("mode", choices=("emit", "record", "apply"))
     args = parser.parse_args(argv)
     keys = tuple(args.keys.split(",")) if args.keys else ()
     if args.mode == "emit":
-        return emit(args.batch, keys, args.policy)
+        return emit(args.batch, keys, args.policy, args.reserve_evidence)
     return {"record": record, "apply": apply}[args.mode](args.batch, keys)
 
 

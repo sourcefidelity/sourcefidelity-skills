@@ -127,7 +127,7 @@ def validate(findings, inventory=None, task=None):
                 fail(f"{oid}: contribution reference {rid} is not cited here")
             if ref.get("source_key") and src.get("source_key") != ref["source_key"]:
                 fail(f"{oid}: contribution source key differs from {rid}")
-            if src.get("window_id"):
+            if src.get("window_id") and not str(src["window_id"]).startswith("reserve:"):
                 candidate_id, window = task_windows.get(src["window_id"], ("", {}))
                 candidate = task_citations.get(candidate_id, {})
                 marker = original.get("marker") or occ.get("marker")

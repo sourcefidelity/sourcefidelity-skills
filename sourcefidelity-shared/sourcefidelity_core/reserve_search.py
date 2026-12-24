@@ -6,6 +6,59 @@ import re
 from .sentence_split import source_sentence_spans
 
 VERSION = "reserve-search-v1"
+_STOP = set("the a an and or of to in on for that this these those with by as from at is are was were be been being has have had not but it its their there which who whom whose what when where why how than then also such can could may might will would should do does did more most many much some any all each other into within about over under between among through during before after above below up down out off again further once here both few own same so too very just only rather quite".split())
+
+
+def _terms(text):
+    return [word for word in re.findall(r"[a-z][a-z0-9'’-]{2,}", str(text or "").lower())
+            if word not in _STOP]
+
+
+def _usable(sentence):
+    compact = re.sub(r"\s+", " ", sentence).strip()
+    if len(compact) < 30 or len(compact.split()) < 6:
+        return False
+    if compact.count(" ") > len(compact) * 0.35:
+        return False
+    if "http" in compact.lower() or "doi.org" in compact.lower():
+        return False
+    return sum(1 for word in compact.split() if len(word) == 1) <= 2
+
+
+def ranked_reserve_passages(full_text, claim, selected_texts=(), limit=6):
+    """Rank unused sentences by claim-term overlap, dropping OCR/page noise.
+
+    This is the R205 evidence-coverage pass: a Qualified/negative first verdict
+    may be caused by the initial packet missing a relevant passage rather than
+    by the claim being unsupported.
+    """
+    claim_terms = _terms(claim)
+    if not claim_terms:
+        return []
+    claim_set = set(claim_terms)
+    claim_bigrams = set(zip(claim_terms, claim_terms[1:]))
+    selected_norm = re.sub(r"\s+", " ", " ".join(str(t or "") for t in selected_texts)).lower()
+    rows = []
+    for index, paragraph in enumerate(_paragraphs(full_text)):
+        for start, end in source_sentence_spans(paragraph):
+            sentence = paragraph[start:end].strip()
+            compact = re.sub(r"\s+", " ", sentence).strip()
+            if not _usable(compact) or compact.lower() in selected_norm:
+                continue
+            words = _terms(compact)
+            shared = claim_set & set(words)
+            if not shared:
+                continue
+            bigrams = len(claim_bigrams & set(zip(words, words[1:])))
+            rows.append((len(shared) * 2 + bigrams * 2, len(shared),
+                         index, start, sentence))
+    rows.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    result = []
+    for number, row in enumerate(rows[:limit], start=1):
+        result.append({"passage_id": f"reserve-ranked-{number}",
+                       "text": row[4], "paragraph_index": row[2], "start": row[3],
+                       "score": row[0]})
+    return result
 
 
 def _paragraphs(text):
