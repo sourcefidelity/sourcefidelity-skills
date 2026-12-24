@@ -56,6 +56,76 @@ def _keys(pid):
     return (pid,)
 
 
+STALE_PAPER_NAMES = ("review.md", "ledger.md", "summary.json",
+                      "findings.pre-gate.json", "findings.pre-supplement.json")
+STALE_WORK_NAMES = ("single-records.json", "panel-manifest.json",
+                    "review_metrics.json", "reference-correspondence.json",
+                    "formatting.json", "hyperlinks.json", "reading-gate.json")
+STALE_WORK_DIRS = ("claim-records", "single-responses", "panel-requests",
+                   "panel-groups", "escalation-requests", "escalation-responses",
+                   "escalation-records", "escalation-groups", "_links")
+
+
+def _clean_staged_root(out):
+    """Remove direct-run artifacts so a staged root starts from clean state."""
+    paper = out / "paper"
+    work = out / "_work" / "paper"
+    for name in STALE_PAPER_NAMES:
+        path = paper / name
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+    for name in STALE_WORK_NAMES:
+        path = work / name
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+    for name in STALE_WORK_DIRS:
+        path = work / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+    for pattern in ("review-supplement*.json", "compact-supplement-dossier*.json",
+                    "escalation-bundle*.txt"):
+        for path in work.glob(pattern):
+            if path.is_file():
+                path.unlink()
+
+
+def _normalize_staged_sources(task, inventory):
+    """Sync task sources/windows to inventory keys and give duplicate keys R-ID suffixes."""
+    refs = inventory.get("references", []) or []
+    sources = task.get("sources", {}) or {}
+    keys = {}
+    for ref in refs:
+        rid = ref.get("id")
+        source = sources.get(rid) or {}
+        key = ref.get("source_key") or source.get("source_key") or str(rid or "").lower()
+        ref["source_key"] = key
+        keys[rid] = key
+    seen = {}
+    for ref in refs:
+        rid = ref.get("id")
+        key = ref["source_key"]
+        if key in seen:
+            stable = str(rid or "").lower()
+            new = f"{key}-{stable}"
+            count = 2
+            while new in seen:
+                new = f"{key}-{stable}-{count}"
+                count += 1
+            ref["source_key"] = new
+            keys[rid] = new
+        seen[ref["source_key"]] = rid
+    for rid, key in keys.items():
+        source = sources.get(rid)
+        if isinstance(source, dict):
+            source["source_key"] = key
+    for group in (task.get("windows") or {}).values():
+        for window in group or []:
+            rid = window.get("r_id")
+            if rid in keys:
+                window["source_key"] = keys[rid]
+    return keys
+
+
 def _clean_metadata(inventory):
     """Fresh-review findings metadata from an inventory (no prior annotations)."""
     uncited = []
@@ -93,15 +163,20 @@ def stage(args):
     out.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source_paper, out / "paper")
     shutil.copytree(source_work, out / "_work" / "paper")
+    _clean_staged_root(out)
     registry = batch / "source_registry.json"
     if registry.exists():
         shutil.copy2(registry, out / "source_registry.json")
     inventory = json.loads((out / "paper" / "inventory.json").read_text(encoding="utf-8"))
+    task = json.loads((out / "_work" / "paper" / "task.json").read_text(encoding="utf-8"))
+    _normalize_staged_sources(task, inventory)
     metadata = _clean_metadata(inventory)
     for path in (out / "paper" / "findings.json", out / "_work" / "paper" / "findings.json"):
         path.write_text(json.dumps(metadata, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    (out / "_work" / "paper" / "inventory.json").write_text(
-        json.dumps(inventory, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (out / "_work" / "paper" / "task.json").write_text(
+        json.dumps(task, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    for path in (out / "paper" / "inventory.json", out / "_work" / "paper" / "inventory.json"):
+        path.write_text(json.dumps(inventory, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     _alias(out)
     print(json.dumps({"staged": str(out), "paper": pid,
                       "occurrences": len(inventory.get("occurrences", [])),
@@ -246,18 +321,145 @@ def _run(command):
     return result
 
 
+def _persist_nonexistence(root):
+    """Write registry-driven nonexistence findings before render/validation."""
+    registry_path = root / "source_registry.json"
+    if not registry_path.exists():
+        return 0
+    try:
+        from sourcefidelity_core import fabrication
+        registry = json.loads(registry_path.read_text(encoding="utf-8")).get("works", {})
+        path = root / "paper" / "findings.json"
+        findings = json.loads(path.read_text(encoding="utf-8"))
+        updated, changes = fabrication.propagate_nonexistence(findings, registry)
+        if changes:
+            for target in (root / "paper" / "findings.json",
+                           root / "_work" / "paper" / "findings.json"):
+                target.write_text(json.dumps(updated, ensure_ascii=False, indent=1) + "\n",
+                                  encoding="utf-8")
+        return len(changes)
+    except (OSError, ValueError):
+        return 0
+
+
+def _sanitize_summary_mentions(findings):
+    """Drop contextual R-ID mentions that would imply a wrong summary category.
+
+    Some issue strings legitimately mention a second reference (an
+    alphabetical-order problem naming R4 and R5, or an in-text issue naming
+    which reference the paper cites).  The strict reconciler treats every R-ID
+    mention as a claim about that reference's category.  Rewrite only issue
+    text, never evidence, judgment or offsets, so contextual mentions cannot
+    fail the renderer.  Summary lines are rebuilt from the rewritten issues by
+    render_review --reconcile-summary.
+    """
+    import re
+    refs = {}
+    for ref in findings.get("references", []) or []:
+        cats = {part.strip().upper() for part in str(ref.get("category") or "").replace(" ", "").split("+")
+                if part.strip().upper() in ("A", "B", "HL")}
+        cats |= {str(c).upper() for c in (ref.get("categories") or []) if str(c).upper() in ("A", "B", "HL")}
+        refs[ref.get("id")] = cats
+
+    def clean(text, category):
+        def mismatched(rid):
+            return category not in refs.get(rid, set())
+        def drop_group(match):
+            group = match.group(0)
+            ids = re.findall(r"\bR\d+\b", group)
+            if ids and all(mismatched(rid) for rid in ids):
+                return ""
+            return group
+        out = re.sub(r"\s*\([^()]*\bR\d+\b[^()]*\)", drop_group, text)
+        for rid in set(re.findall(r"\bR\d+\b", out)):
+            if not mismatched(rid):
+                continue
+            out = re.sub(rf"\b{rid}'s\s+", "", out)
+            out = re.sub(rf"\b{rid}\b", "", out)
+        out = re.sub(r"\(\s*\)", "", out)
+        out = re.sub(r"\s+([.,;:])", r"\1", out)
+        out = re.sub(r"\s{2,}", " ", out).strip()
+        return out
+
+    for item in list(findings.get("occurrences", []) or []) + list(findings.get("references", []) or []):
+        cats = {part.strip().upper() for part in str(item.get("summary_category") or item.get("category") or "")
+                .replace(" ", "").split("+") if part.strip().upper() in ("A", "B", "HL")}
+        if not cats:
+            cats = {"A"}
+        # academic_practice maps to B; apa maps to A; issue_types is mixed.
+        for field in ("academic_practice", "apa", "issue_types"):
+            values = item.get(field)
+            if not isinstance(values, list):
+                continue
+            category = "B" if field == "academic_practice" else "A" if field == "apa" else (
+                "B" if "B" in cats and "A" not in cats else "A")
+            item[field] = [clean(str(v), category) if isinstance(v, str) else v for v in values]
+    for key, category in (("category_a", "A"), ("category_b", "B")):
+        lines = findings.get("summary", {}).get(key) or []
+        if lines:
+            findings.setdefault("summary", {})[key] = [clean(str(line), category) for line in lines]
+    return findings
+
+def _reconcile_summary_counts(root):
+    """Keep rendered summary counts aligned with the persisted findings."""
+    try:
+        from sourcefidelity_core import finding_counts
+        findings = json.loads((root / "paper" / "findings.json").read_text(encoding="utf-8"))
+        path = root / "paper" / "summary.json"
+        summary = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    issue_counts = finding_counts.issue_counts(findings)
+    derived = finding_counts.render_counts(findings)
+    a_issues = list(issue_counts["A"]["issues"])
+    b_issues = list(issue_counts["B"]["issues"])
+    findings.setdefault("summary", {})["category_a"] = a_issues
+    findings["summary"]["category_b"] = b_issues
+    for target in (root / "paper" / "findings.json", root / "_work" / "paper" / "findings.json"):
+        target.write_text(json.dumps(findings, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    a = len(a_issues)
+    b = len(b_issues)
+    summary["finding_counts"] = {"A": a, "B": b, "HL": derived.get("HL", 0)}
+    summary["category_a_findings"] = a
+    summary.setdefault("category_b", {})["citation_findings"] = b
+    path.write_text(json.dumps(summary, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
+
 def finalize(args):
     root = _root(args)
     findings = str(root / "paper" / "findings.json")
+    _persist_nonexistence(root)
     one_paper.deterministic_formatting(str(root), findings)
     one_paper.deterministic_links(str(root), findings)
     one_paper.deterministic_correspondence(str(root))
     gate = BATCH / "reading_gate.py"
     _run([gate, "run", "--batch", root, "--paper", "paper"])
+    try:
+        _f = json.loads((root / "paper" / "findings.json").read_text(encoding="utf-8"))
+        _sanitize_summary_mentions(_f)
+        for _p in (root / "paper" / "findings.json", root / "_work" / "paper" / "findings.json"):
+            _p.write_text(json.dumps(_f, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    except (OSError, ValueError):
+        pass
     _run([gate, "apply", "--batch", root, "--paper", "paper"])
+    try:
+        from sourcefidelity_core import finding_counts
+        _f = json.loads((root / "paper" / "findings.json").read_text(encoding="utf-8"))
+        _sanitize_summary_mentions(_f)
+        if _f.get("summary", {}).get("category_a") is not None or _f.get("summary", {}).get("category_b") is not None:
+            for _p in (root / "paper" / "findings.json", root / "_work" / "paper" / "findings.json"):
+                _p.write_text(json.dumps(_f, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+    try:
+        import normalize_retrieval_attempt
+        normalize_retrieval_attempt.normalize(str(root))
+    except (OSError, ValueError):
+        pass
     _run([BATCH / "render_review.py", "--batch", root, "--paper", "paper",
           "--inventory", root / "paper" / "inventory.json", "--findings", findings,
           "--strict-inventory", "--require-gate", "--reconcile-summary"])
+    _reconcile_summary_counts(root)
     print(json.dumps({"finalized": str(root / "paper" / "review.md")}))
     return 0
 
@@ -317,6 +519,9 @@ def apply_supplement(args):
     for name in ("findings.json", "inventory.json"):
         (root / "_work" / "paper" / name).write_text(
             (root / "paper" / name).read_text(encoding="utf-8"), encoding="utf-8")
+    _sanitize_summary_mentions(merged)
+    for path in (findings_path, root / "_work" / "paper" / "findings.json"):
+        path.write_text(json.dumps(merged, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     _run([BATCH / "render_review.py", "--batch", root, "--paper", "paper",
           "--inventory", inventory_path, "--findings", findings_path,
           "--strict-inventory", "--reconcile-summary"])

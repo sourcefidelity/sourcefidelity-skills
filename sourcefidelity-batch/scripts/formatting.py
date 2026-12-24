@@ -430,7 +430,7 @@ def audit(paper_id, root):
 
     works = list(findings.get("works") or []) + list(findings.get("passing_mentions") or [])
     return {"paper_id": paper_id, "available": True, "candidates": candidates,
-            "body_checked": bool(_works(findings)), "findings_works": len(works),
+            "body_checked": bool(works), "findings_works": len(works),
             "title_inventory": _works(findings),
             "counts": {"candidates": len(candidates),
                        "body_title_roman": sum(1 for c in candidates if c["kind"] == "body-title-roman"),

@@ -14825,5 +14825,72 @@ class ClaimReserveWorkflowTests(unittest.TestCase):
         self.assertEqual(saved["judgment"], "Qualified or Mixed")
 
 
+class BoundedStageAutomationTests(unittest.TestCase):
+    """R215: staged bounded roots are clean and source keys are unique/synced."""
+
+    def test_stage_normalizes_duplicate_and_synced_source_keys(self):
+        import bounded_protocol
+        task = {
+            "sources": {"R1": {"source_key": "good-key"},
+                        "R2": {"source_key": "same-key"},
+                        "R3": {"source_key": "same-key"}},
+            "windows": {"X1": [{"r_id": "R2", "source_key": "same-key"}],
+                        "X2": [{"r_id": "R3", "source_key": "same-key"}]},
+        }
+        inventory = {"references": [
+            {"id": "R1", "source_key": "good-key"},
+            {"id": "R2", "source_key": "same-key"},
+            {"id": "R3", "source_key": "same-key"}]}
+        keys = bounded_protocol._normalize_staged_sources(task, inventory)
+        self.assertEqual(keys["R1"], "good-key")
+        self.assertEqual(keys["R2"], "same-key")
+        self.assertEqual(keys["R3"], "same-key-r3")
+        self.assertEqual(task["sources"]["R3"]["source_key"], "same-key-r3")
+        self.assertEqual(task["windows"]["X2"][0]["source_key"], "same-key-r3")
+        self.assertEqual(inventory["references"][2]["source_key"], "same-key-r3")
+
+    def test_stage_cleans_direct_artifacts_and_inherited_metrics(self):
+        import bounded_protocol
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paper = root / "batch" / "P1"
+            work = root / "batch" / "_work" / "P1"
+            paper.mkdir(parents=True)
+            work.mkdir(parents=True)
+            (paper / "inventory.json").write_text(json.dumps({
+                "occurrences": [], "references": [], "works": [], "uncited": []}))
+            (paper / "findings.json").write_text("{}")
+            (paper / "review.md").write_text("old direct review")
+            (paper / "findings.pre-gate.json").write_text("{}")
+            (work / "task.json").write_text(json.dumps({"sources": {}, "windows": {}}))
+            (work / "review_metrics.json").write_text('{"runs": [1]}')
+            (work / "claim-records").mkdir()
+            (work / "claim-records" / "C1.1.json").write_text("{}")
+            (work / "formatting.json").write_text("{}")
+            out = root / "staged"
+            bounded_protocol.stage(mock.Mock(batch_root=str(root / "batch"),
+                                             paper="P1", out=str(out)))
+            self.assertFalse((out / "paper" / "review.md").exists())
+            self.assertFalse((out / "paper" / "findings.pre-gate.json").exists())
+            self.assertFalse((out / "_work" / "paper" / "review_metrics.json").exists())
+            self.assertFalse((out / "_work" / "paper" / "formatting.json").exists())
+            self.assertFalse((out / "_work" / "paper" / "claim-records").exists())
+            self.assertTrue((out / "paper" / "findings.json").exists())
+            self.assertTrue((out / "_work" / "paper" / "task.json").exists())
+
+    def test_single_root_retrieval_attempt_is_normalized(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "paper").mkdir()
+            (root / "_work" / "paper").mkdir(parents=True)
+            findings = {"references": [], "occurrences": [
+                {"id": "C1", "judgment": "Not Judged", "cited_r_ids": []}]}
+            (root / "paper" / "findings.json").write_text(json.dumps(findings))
+            (root / "_work" / "paper" / "findings.json").write_text(json.dumps(findings))
+            nra.normalize(str(root))
+            fixed = json.loads((root / "paper" / "findings.json").read_text())
+            self.assertEqual(fixed["occurrences"][0]["retrieval_attempt"], "no_copy")
+
+
 if __name__ == "__main__":
     unittest.main()

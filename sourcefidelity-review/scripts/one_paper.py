@@ -135,6 +135,28 @@ def deterministic_formatting(root, findings_path):
         return {"available": False, "reason": audit.get("reason", "")}
     formatting.write_audit(root, "paper", audit)
     result = formatting.dispose("paper", root, render=False)
+    # A repeated finalize can append duplicate records for the same candidate.
+    try:
+        _p = os.path.join(work, "findings.json")
+        _f = json.loads(Path(_p).read_text(encoding="utf-8"))
+        _seen = set()
+        _dedup = []
+        for _rec in _f.get("formatting") or []:
+            if not isinstance(_rec, dict):
+                _dedup.append(_rec)
+                continue
+            _key = (_rec.get("kind"),
+                    " ".join(str(_rec.get("text") or "").casefold().split()),
+                    _rec.get("paragraph_id"))
+            if _key in _seen:
+                continue
+            _seen.add(_key)
+            _dedup.append(_rec)
+        if len(_dedup) != len(_f.get("formatting") or []):
+            _f["formatting"] = _dedup
+            Path(_p).write_text(json.dumps(_f, ensure_ascii=False, indent=1), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
     shutil.copyfile(os.path.join(work, "findings.json"), findings_path)
     return {"available": True, "counts": audit.get("counts", {}), **result}
 

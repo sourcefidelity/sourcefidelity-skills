@@ -53,6 +53,10 @@ def normalize(root):
     changed = 0
     paths = (glob.glob(os.path.join(root, "P*", "findings.json"))
              + glob.glob(os.path.join(root, "_work", "P*", "findings.json")))
+    for extra in (os.path.join(root, "paper", "findings.json"),
+                  os.path.join(root, "_work", "paper", "findings.json")):
+        if os.path.isfile(extra) and extra not in paths:
+            paths.append(extra)
     for path in paths:
         data = json.load(open(path, encoding="utf-8"))
         refs = {ref.get("id"): ref for ref in data.get("references", []) or []}
