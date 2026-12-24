@@ -137,7 +137,14 @@ def passages_for(task, inventory, occurrence):
             rid = window.get("r_id")
             source = sources.get(rid, {})
             observation = source.get("copy_observation") or {}
-            if (rid not in cited or not refs.get(rid) or task_refs.get(rid) != refs[rid]
+            task_ref = task_refs.get(rid) or ""
+            inv_ref = refs.get(rid) or ""
+            # A direct reviewer may split a merged task reference entry; a
+            # corrected inventory verbatim can be a prefix/suffix of it.
+            ref_matches = (task_ref == inv_ref or
+                           (bool(task_ref) and bool(inv_ref)
+                            and (task_ref in inv_ref or inv_ref in task_ref)))
+            if (rid not in cited or not refs.get(rid) or not ref_matches
                     or not identity_readiness.decide(source, "judgment_window")["allowed"]
                     or not window.get("source_key")
                     or source.get("source_key") != window.get("source_key")

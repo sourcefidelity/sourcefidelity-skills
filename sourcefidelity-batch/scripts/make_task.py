@@ -1016,6 +1016,16 @@ def main():
         }
 
     for source in sources.values():
+        # Registry paths may be relative to the batch root.  Resolve them here
+        # so ``make_task`` is independent of the caller's working directory.
+        for field in ("extraction", "open_text", "supplied_file"):
+            value = source.get(field)
+            if value and not os.path.isabs(value):
+                candidate = os.path.join(root, value)
+                if os.path.exists(candidate):
+                    source[field] = candidate
+        if source.get("extraction"):
+            source["extraction_sha256"] = file_sha256(source["extraction"])
         clear_mismatched_extraction(source)
         attach_page_map_status(source)
     attach_open_sources(root, sources)
