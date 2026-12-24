@@ -16,10 +16,7 @@ Read the document that owns the question; do not reconstruct it from code or mem
 |---|---|---|
 | `docs/ARCHITECTURE.md` | System design: skill boundaries, data flow, invariants, verification, release, extension points | Before changing a component or proposing a competing mechanism |
 | `docs/STATE.md` | Current truth: version, branch, test counts, release and install status, verified results, limitations | At the start of substantial work |
-| `docs/HANDOFF.md` | Current cross-harness continuation state; historical handoffs are in `docs/archive/` | When switching harnesses, machines or agents |
 | `docs/PLAN.md` | Active work order and acceptance rules | Before choosing what to do next |
-| `docs/PLAN_ARCHIVE.md` | Completed plan history and evidence | When checking whether work was already done |
-| `docs/DOCS_AUDIT.md` | Documentation drift audit and edit plan | When reconciling docs or checking their staleness |
 | `REVIEW_PROTOCOL.md` in each skill | The method for that skill | Before a review or a protocol change |
 | `README.md` | User-facing installation and usage | Before changing user-visible behaviour |
 | `CHANGELOG.md`, `VERSION`, `latest.json` | Release identity and history | At a release |
