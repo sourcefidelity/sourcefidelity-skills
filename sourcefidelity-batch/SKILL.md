@@ -19,6 +19,8 @@ After every scheduled paper has a status, read only the `summary.json` files and
 
 Use the addendum's scripts rather than retyping numbers: `scripts/text_overlap.py cohort` for the cohort overlap, `scripts/acquisition_list.py` for the acquisition ranking, and `scripts/batch_report.py` for the report itself.
 
+**Time-boxing.** Prepare papers and supplied sources first, then run only a bounded acquisition wave before starting the independent reviews (e.g. `fetch_open_sources.py --workers 4 --work-timeout 120 --deadline-seconds 600`; `confirm_nonexistence.py --workers 4 --work-timeout 90 --deadline-seconds 600`). A timeout or deadline-skipped work is recorded as a limitation, never as absence; continue remaining acquisition in the background and hand late arrivals to `sourcefidelity-reappraise` for only the affected occurrences. Rehearse the order with `scripts/smoke_rehearsal.py --budget 30` (synthetic DOCX+PDF, non-P folder IDs, stalled-work timeout).
+
 When sources are later acquired, hand off to the `sourcefidelity-reappraise` skill, which re-assesses only the occurrences citing the newly supplied works and logs every changed judgment.
 
 Deliver the batch report path, the acquisition list path, the per-paper review and ledger paths, and a concise statement of completeness, flags, signals, source-level patterns, and limitations. If a paper could not be reviewed, say which one and why; do not fill gaps with guesses.

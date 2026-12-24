@@ -186,6 +186,7 @@ import stage_receipt as stg  # noqa: E402
 import validate_inventory as vi  # noqa: E402
 import web_cache  # noqa: E402
 import fetch_open_sources as fos  # noqa: E402
+import smoke_rehearsal  # noqa: E402
 import resolve_dois as rd  # noqa: E402
 import parallel_pipeline as pp  # noqa: E402
 import optimization_metrics as om  # noqa: E402
@@ -12197,6 +12198,19 @@ class BatchPathDiscoveryTests(unittest.TestCase):
             self.assertGreater(nra.normalize(str(root)), 0)
             findings = json.loads((root / "01-alpha" / "findings.json").read_text())
         self.assertEqual(findings["occurrences"][0]["retrieval_attempt"], "no_copy")
+
+
+class SmokeRehearsalTests(unittest.TestCase):
+    """R231: a DOCX+PDF non-P batch survives a time-boxed acquisition wave."""
+
+    def test_docx_pdf_rehearsal_keeps_review_inputs_available(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = smoke_rehearsal.rehearse(tmp, budget_seconds=20)
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["pids"], ["01-alpha", "02-beta"])
+        self.assertTrue(all(report["prepared"].values()))
+        self.assertEqual(report["processed"], 2)
+        self.assertLessEqual(report["acquisition_seconds"], 25)
 
 
 class GroupedSummaryRenderTests(unittest.TestCase):
