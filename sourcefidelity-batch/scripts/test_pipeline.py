@@ -14632,6 +14632,44 @@ class RankedReserveTests(unittest.TestCase):
         self.assertFalse(any("s o u r c e" in row["text"] for row in rows))
 
 
+class LookupReserveTests(unittest.TestCase):
+    """R206: lookup-style retrieval for numbers, definitions and context."""
+
+    def test_numerals_and_context_survive_reserve_ranking(self):
+        from sourcefidelity_core import reserve_search as rs
+        text = ("The App Store operates in 175 countries and has 850 million weekly users. "
+                "Other product news follows the announcement.")
+        rows = rs.ranked_reserve_passages(
+            text, "The App Store operates within 175 national regions and records more than 850 million weekly active users.")
+        self.assertTrue(rows)
+        self.assertIn("175", rows[0]["text"])
+        self.assertIn("850 million", rows[0]["text"])
+
+    def test_definition_beats_an_index_entry_with_same_words(self):
+        from sourcefidelity_core import reserve_search as rs
+        text = ("See Bertelsmann; Disney; News Corporation; Time Warner; Viacom. "
+                "Horizontal integration, 98-100; diversification and, 138; vertical integration, 100-102; "
+                "corporate media, 216-217; strategies, 103, 107; ownership, 45-46; synergy, 131-133.\n\n"
+                "Horizontal Integration\nA media corporation that is horizontally integrated owns "
+                "many different types of media products.\n\n"
+                "This prefigured the growing trend of synergy that later drove horizontal integration.")
+        rows = rs.ranked_reserve_passages(
+            text, "Under the SEGA corporate system the franchise demonstrates horizontal integration and synergy (Croteau & Hoynes, 2006).")
+        self.assertTrue(rows)
+        self.assertTrue(any("owns many different types" in row["text"] for row in rows))
+        self.assertFalse(any("See Bertelsmann" in row["text"] for row in rows))
+
+    def test_adjacent_fact_sentences_are_returned_as_one_context_window(self):
+        from sourcefidelity_core import reserve_search as rs
+        text = ("The partnership was announced in 2027 as a global licensing deal. "
+                "The landmark collaboration is the cornerstone of the year-long Express Your World campaign.")
+        rows = rs.ranked_reserve_passages(
+            text, "The global licensing partnership includes a year-long campaign in 2027.")
+        self.assertTrue(rows)
+        self.assertIn("2027", rows[0]["text"])
+        self.assertIn("year-long", rows[0]["text"])
+
+
 class ReserveClaimPacketTests(unittest.TestCase):
     """R205: borderline bounded claims get one reserve-evidence packet."""
 

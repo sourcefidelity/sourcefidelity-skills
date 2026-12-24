@@ -204,7 +204,7 @@ def needs_reserve(judgment):
     return judgment in ("Qualified or Mixed", "Not Judged")
 
 
-def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limit=3):
+def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limit=4):
     """Build one bounded reserve packet from unused full-text sentences, if any."""
     if packet is None:
         return None, "no first packet"
@@ -238,7 +238,7 @@ def reserve_packet_for(task, inventory, occurrence, claim_id, spec, packet, limi
     return reserve, ""
 
 
-def recovery_packet_for(task, inventory, occurrence, claim_id, spec, limit=3):
+def recovery_packet_for(task, inventory, occurrence, claim_id, spec, limit=4):
     """Build a bounded first packet from admissible full text when no window exists."""
     text = span(occurrence["statement"], spec["start"], spec["end"])
     if spec["kind"] == "quotation" and (text[0] not in QUOTES or text[-1] != QUOTES[text[0]]):

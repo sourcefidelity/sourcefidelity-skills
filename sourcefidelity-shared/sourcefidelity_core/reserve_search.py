@@ -10,8 +10,57 @@ _STOP = set("the a an and or of to in on for that this these those with by as fr
 
 
 def _terms(text):
-    return [word for word in re.findall(r"[a-z][a-z0-9'’-]{2,}", str(text or "").lower())
-            if word not in _STOP]
+    raw = re.findall(r"[a-z][a-z0-9'’-]{2,}|\d+(?:[.,]\d+)?%?", str(text or "").lower())
+    out = []
+    for word in raw:
+        if word in _STOP:
+            continue
+        word = word.replace("’", "'")
+        word = re.sub(r"ization$", "isation", word)
+        word = re.sub(r"izing$", "ising", word)
+        word = re.sub(r"ized$", "ised", word)
+        word = re.sub(r"ize$", "ise", word)
+        if word.isalpha() and len(word) > 4 and word.endswith("s") and not word.endswith("ss"):
+            word = word[:-1]
+        out.append(word)
+    return out
+
+
+def _claim_weights(claim_terms, sentences):
+    """IDF-like weights; early claim terms and numbers matter more."""
+    df = {}
+    for terms in sentences:
+        for term in set(terms):
+            df[term] = df.get(term, 0) + 1
+    total = max(1, len(sentences))
+    first_pos = {}
+    for pos, term in enumerate(claim_terms):
+        first_pos.setdefault(term, pos)
+    weights = {}
+    for term in set(claim_terms):
+        if term[0].isdigit():
+            base = 4.0
+        elif any(ch.isupper() for ch in term):
+            base = 2.5
+        else:
+            base = 0.5 + min(8.0, (total / (1.0 + df.get(term, 0))) ** 0.5)
+        position = first_pos.get(term, 99)
+        weights[term] = base * (1.75 if position < 8 else (1.0 if position < 14 else 0.6))
+    return weights
+
+
+def _context(sentences, index, limit=1000):
+    """Sentence plus enough neighbours to keep a claim's facts together."""
+    start = max(0, index - 1)
+    end = min(len(sentences), index + 2)
+    text = " ".join(row[0] for row in sentences[start:end])
+    while len(text) > limit and end - start > 1:
+        if index - start >= end - index:
+            start += 1
+        else:
+            end -= 1
+        text = " ".join(row[0] for row in sentences[start:end])
+    return text, sentences[start][1], sentences[end - 1][2]
 
 
 def _usable(sentence):
@@ -26,40 +75,93 @@ def _usable(sentence):
 
 
 def ranked_reserve_passages(full_text, claim, selected_texts=(), limit=6):
-    """Rank unused sentences by claim-term overlap, dropping OCR/page noise.
+    """Find claim-relevant full-text passages with lookup-style phrase/number matching.
 
-    This is the R205 evidence-coverage pass: a Qualified/negative first verdict
-    may be caused by the initial packet missing a relevant passage rather than
-    by the claim being unsupported.
+    R206 upgrade: unlike a bag-of-words rank, this rewards claim-specific terms,
+    numerals, proper nouns and exact n-grams; penalises index pages and questions;
+    and returns a bounded sentence window so nearby facts stay together.
     """
     claim_terms = _terms(claim)
     if not claim_terms:
         return []
+    selected_norm = re.sub(r"\s+", " ", " ".join(str(t or "") for t in selected_texts)).lower()
+    sentence_rows = []
+    for paragraph_index, paragraph in enumerate(_paragraphs(full_text)):
+        for start, end in source_sentence_spans(paragraph):
+            sentence = re.sub(r"\s+", " ", paragraph[start:end]).strip()
+            if not _usable(sentence) or sentence.lower() in selected_norm:
+                continue
+            terms = _terms(sentence)
+            if terms:
+                sentence_rows.append((sentence, paragraph_index, start, end, terms))
+    if not sentence_rows:
+        return []
+    weights = _claim_weights(claim_terms, [row[4] for row in sentence_rows])
     claim_set = set(claim_terms)
     claim_bigrams = set(zip(claim_terms, claim_terms[1:]))
-    selected_norm = re.sub(r"\s+", " ", " ".join(str(t or "") for t in selected_texts)).lower()
+    claim_trigrams = set(zip(claim_terms, claim_terms[1:], claim_terms[2:]))
+    claim_proper = {word.lower() for word in re.findall(r"\b[A-Z][A-Za-z0-9'’-]+\b", str(claim))}
+    numeric = {term for term in claim_set if term[0].isdigit()}
     rows = []
-    for index, paragraph in enumerate(_paragraphs(full_text)):
-        for start, end in source_sentence_spans(paragraph):
-            sentence = paragraph[start:end].strip()
-            compact = re.sub(r"\s+", " ", sentence).strip()
-            if not _usable(compact) or compact.lower() in selected_norm:
-                continue
-            words = _terms(compact)
-            shared = claim_set & set(words)
-            if not shared:
-                continue
-            bigrams = len(claim_bigrams & set(zip(words, words[1:])))
-            rows.append((len(shared) * 2 + bigrams * 2, len(shared),
-                         index, start, sentence))
-    rows.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    for index, (sentence, paragraph_index, start, end, terms) in enumerate(sentence_rows):
+        term_set = set(terms)
+        shared = claim_set & term_set
+        if not shared:
+            continue
+        weighted = sum(weights[term] for term in shared)
+        bigrams = len(claim_bigrams & set(zip(terms, terms[1:])))
+        trigrams = len(claim_trigrams & set(zip(terms, terms[1:], terms[2:])))
+        nums = len(numeric & term_set)
+        proper = len(claim_proper & term_set)
+        definition = len(re.findall(r"\b(?:is|are|refers to|means|involves|consists of|defined as|owns|process of|term)\b", sentence, re.I))
+        # Index/table/navigation lines are not prose evidence, even when they
+        # contain the claim words; titles and cataloguing pages are also noise.
+        index_like = (sentence.lstrip().lower().startswith(("see ", "see also"))
+                      or len(re.findall(r"\b\d+\s*[-–]\s*\d+\b", sentence)) >= 2
+                      or len(re.findall(r"\b\d{1,3}\b", sentence)) >= 7
+                      or (sentence.count(",") >= 8
+                          and len(re.findall(r"\b\d", sentence)) >= 4))
+        title_like = bool(re.search(r"library of congress|cataloging-in-publication|"
+                                    r"all rights reserved|isbn\b", sentence, re.I))
+        navigation = sentence.lstrip().lower().startswith(("subscribe", "sign in",
+                                                           "share this", "advertisement"))
+        question = sentence.rstrip().endswith("?")
+        if index_like:
+            continue
+        score = (weighted * 5.0 + bigrams * 3.0 + trigrams * 5.0 + nums * 5.0 +
+                 proper * 1.5 + min(definition, 2) * 1.5 -
+                 (20.0 if title_like else 0.0) - (20.0 if navigation else 0.0) -
+                 (3.0 if question else 0.0))
+        rows.append((score, weighted, paragraph_index, index, sentence, start, end, terms))
+    rows.sort(key=lambda row: (row[0], row[1], -row[3]), reverse=True)
+    # Keep the strongest sentence per paragraph first, then other strong ones.
+    ordered = sorted(rows, key=lambda row: (row[0], row[1]), reverse=True)
     result = []
-    for number, row in enumerate(rows[:limit], start=1):
-        result.append({"passage_id": f"reserve-ranked-{number}",
-                       "text": row[4], "paragraph_index": row[2], "start": row[3],
-                       "score": row[0]})
+    chosen = set()
+    for row in ordered:
+        score, weighted, paragraph_index, index, sentence, start, end, terms = row
+        if index in chosen:
+            continue
+        # Neighbouring sentences can be selected as context; skip a later row that
+        # is already inside an earlier chosen window.
+        if any(abs(index - other) <= 1 and pair[0] == paragraph_index
+               for pair in chosen for other in [pair[1]]):
+            continue
+        chosen.add((paragraph_index, index))
+        para_items = [(item[0], item[2], item[3]) for item in sentence_rows
+                      if item[1] == paragraph_index]
+        para_index = sum(1 for item in sentence_rows
+                         if item[1] == paragraph_index and item[2] < start)
+        window, window_start, window_end = _context(para_items, para_index)
+        if window.lower() in selected_norm:
+            continue
+        result.append({"passage_id": f"reserve-ranked-{len(result) + 1}",
+                       "text": window, "paragraph_index": paragraph_index,
+                       "start": window_start, "end": window_end, "score": round(score, 2),
+                       "matched_sentence": sentence})
+        if len(result) >= limit:
+            break
     return result
-
 
 def _paragraphs(text):
     return [part.strip() for part in re.split(r"\n\s*\n+", str(text or "")) if part.strip()]
