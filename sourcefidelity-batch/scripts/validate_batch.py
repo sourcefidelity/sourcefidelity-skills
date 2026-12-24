@@ -317,10 +317,11 @@ def check_reference_correspondence(root, pid, summary):
     for source in (summary.get("reference_correspondence") or {},
                    summary.get("category_b") or {}):
         if isinstance(source, dict):
+            values = source.get("counts") if isinstance(source.get("counts"), dict) else source
             for key in ("uncited_references", "citations_without_references",
                         "reference_findings"):
-                if key in source and key not in summary_fields:
-                    summary_fields[key] = source[key]
+                if key in values and key not in summary_fields:
+                    summary_fields[key] = values[key]
     for key in ("uncited_references", "citations_without_references", "reference_findings"):
         audit_value = int(counts.get(key) or 0)
         if key in summary_fields and summary_fields[key] != audit_value:

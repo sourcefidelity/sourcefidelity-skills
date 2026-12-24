@@ -58,7 +58,14 @@ def _keys(pid):
 
 def _clean_metadata(inventory):
     """Fresh-review findings metadata from an inventory (no prior annotations)."""
-    uncited = inventory.get("uncited") or []
+    uncited = []
+    for item in inventory.get("uncited") or []:
+        record = dict(item)
+        if not record.get("statement") and record.get("text"):
+            record["statement"] = record["text"]
+        if not record.get("locator") and record.get("paragraph_id"):
+            record["locator"] = record["paragraph_id"]
+        uncited.append(record)
     return {
         "references": inventory.get("references") or [],
         "works": inventory.get("works") or [],

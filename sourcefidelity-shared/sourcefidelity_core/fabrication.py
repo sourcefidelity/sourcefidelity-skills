@@ -132,6 +132,16 @@ def propagate_nonexistence(findings, registry):
             if prior and prior != "Not Supported":
                 occ["prior_judgment"] = prior
             occ["judgment"] = "Not Supported"
+            if not occ.get("sources"):
+                # A fresh bounded review has no direct-worker source record.
+                # Keep the nonexistence finding self-consistent so it can render.
+                first_r = sorted(cited & cited_ids)[0] if cited & cited_ids else ""
+                occ["sources"] = [{
+                    "source_key": key, "r_id": first_r,
+                    "contribution": "The cited work does not exist as cited, so no passage can establish the claim",
+                    "evidence": block.get("notes") or state,
+                    "locator": "registry nonexistence block",
+                }]
             occ["summary_category"] = _merge_category(occ.get("summary_category"), ["A", "B"])
             _append_issue(occ, "academic_practice", TEXT)
             _append_issue(occ, "apa", "nonexistent reference")
