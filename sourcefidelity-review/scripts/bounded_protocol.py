@@ -102,6 +102,28 @@ def stage(args):
     return 0
 
 
+def screen(args):
+    """Report packet readiness and stale task/inventory reference drift."""
+    root = Path(args.batch_root).resolve()
+    folders = (root / args.paper,) if args.paper else tuple(sorted(p for p in root.glob("P*") if p.is_dir()))
+    rows = []
+    for folder in folders:
+        pid = folder.name
+        work, inventory, task, plan, prepared = claim_panel._prepared(str(root), pid)
+        ready = sum(1 for _cid, _oid, packet, _lim in prepared if packet)
+        refs = {item.get("id"): item.get("verbatim") for item in inventory.get("references", []) or []}
+        task_refs = {item.get("id"): item.get("verbatim")
+                     for item in (task.get("candidates") or {}).get("references", []) or []}
+        shared = set(refs) & set(task_refs)
+        drift = sum(1 for rid in shared if " ".join(str(refs[rid] or "").split())
+                    != " ".join(str(task_refs[rid] or "").split()))
+        rows.append({"paper": pid, "claims": len(prepared), "ready": ready,
+                     "inventory_refs": len(refs), "task_refs": len(task_refs),
+                     "reference_id_drift": drift})
+    print(json.dumps({"papers": rows}, ensure_ascii=False, indent=1))
+    return 0
+
+
 def prepare(args):
     root = _root(args)
     _alias(root)
@@ -220,6 +242,9 @@ def main(argv=None):
     p.add_argument("--batch-root", required=True)
     p.add_argument("--paper", required=True)
     p.add_argument("--out", required=True)
+    p = modes.add_parser("screen")
+    p.add_argument("--batch-root", required=True)
+    p.add_argument("--paper", default="")
     modes.add_parser("prepare")
     modes.add_parser("record-single")
     p = modes.add_parser("escalate-emit")
@@ -232,6 +257,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.mode == "stage":
         return stage(args)
+    if args.mode == "screen":
+        return screen(args)
     if not args.root:
         parser.error("--root is required for this mode")
     return {
