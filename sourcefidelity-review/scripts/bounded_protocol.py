@@ -102,6 +102,67 @@ def stage(args):
     return 0
 
 
+def align_references(args):
+    """Align a stale task's reference IDs/sources/windows to the inventory by source_key."""
+    root = _root(args)
+    work = root / "_work" / "paper"
+    task_path = work / "task.json"
+    task = json.loads(task_path.read_text(encoding="utf-8"))
+    inventory = json.loads((root / "paper" / "inventory.json").read_text(encoding="utf-8"))
+    by_key = {}
+    for ref in inventory.get("references", []) or []:
+        if ref.get("source_key"):
+            by_key.setdefault(ref["source_key"], ref["id"])
+    mapping = {}
+    for rid, source in (task.get("sources") or {}).items():
+        new_id = by_key.get(source.get("source_key"))
+        if new_id:
+            mapping[rid] = new_id
+    if not mapping:
+        raise SystemExit("no task source_key matched an inventory reference")
+    new_sources, seen = {}, set()
+    for rid, source in (task.get("sources") or {}).items():
+        new_id = mapping.get(rid)
+        if not new_id or new_id in seen:
+            continue
+        new_sources[new_id] = source
+        seen.add(new_id)
+    refs_by_id = {ref.get("id"): ref for ref in inventory.get("references", []) or []}
+    new_refs, seen = [], set()
+    for ref in (task.get("candidates") or {}).get("references", []) or []:
+        new_id = mapping.get(ref.get("id"))
+        if not new_id or new_id in seen:
+            continue
+        clone = dict(ref)
+        clone["id"] = new_id
+        clone["verbatim"] = refs_by_id[new_id].get("verbatim", clone.get("verbatim", ""))
+        new_refs.append(clone)
+        seen.add(new_id)
+    new_refs.sort(key=lambda item: int(str(item.get("id", "R0")).lstrip("R") or 0))
+    new_windows = {}
+    for cid, windows in (task.get("windows") or {}).items():
+        kept = []
+        for window in windows:
+            new_id = mapping.get(window.get("r_id"))
+            if not new_id:
+                continue
+            clone = dict(window)
+            clone["r_id"] = new_id
+            kept.append(clone)
+        if kept:
+            new_windows[cid] = kept
+    task.setdefault("candidates", {})["references"] = new_refs
+    task["sources"] = new_sources
+    task["windows"] = new_windows
+    backup = task_path.with_name("task.pre-align.json")
+    if not backup.exists():
+        backup.write_text(task_path.read_text(encoding="utf-8"), encoding="utf-8")
+    task_path.write_text(json.dumps(task, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps({"aligned": str(root), "source_keys_mapped": len(mapping),
+                      "task_refs": len(new_refs), "window_candidates": len(new_windows)}))
+    return 0
+
+
 def screen(args):
     """Report packet readiness and stale task/inventory reference drift."""
     root = Path(args.batch_root).resolve()
@@ -245,6 +306,7 @@ def main(argv=None):
     p = modes.add_parser("screen")
     p.add_argument("--batch-root", required=True)
     p.add_argument("--paper", default="")
+    modes.add_parser("align-references")
     modes.add_parser("prepare")
     modes.add_parser("record-single")
     p = modes.add_parser("escalate-emit")
@@ -259,6 +321,8 @@ def main(argv=None):
         return stage(args)
     if args.mode == "screen":
         return screen(args)
+    if args.mode == "align-references":
+        return align_references(args)
     if not args.root:
         parser.error("--root is required for this mode")
     return {
