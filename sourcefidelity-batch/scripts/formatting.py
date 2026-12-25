@@ -240,6 +240,19 @@ def _is_heading(text):
     return bool(text) and len(text.split()) <= 8 and not re.search(r"[.!?]$", text)
 
 
+def dedupe_candidates(candidates):
+    """Drop exact duplicate formatting candidates and renumber F IDs."""
+    unique, seen = [], set()
+    for item in candidates or []:
+        key = (item.get("kind"), item.get("paragraph_id"), item.get("span"),
+               item.get("text"), item.get("observed"))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append({**item, "id": f"F{len(unique) + 1}"})
+    return unique
+
+
 def audit(paper_id, root):
     work = pathlib.Path(root) / "_work" / paper_id
     paper = json.loads((work / "paper.json").read_text(encoding="utf-8"))
@@ -428,6 +441,7 @@ def audit(paper_id, root):
         add("reference-heading-wording", {"id": "HEAD", "text": heading}, heading,
             "References", heading, "non-standard reference heading")
 
+    candidates = dedupe_candidates(candidates)
     works = list(findings.get("works") or []) + list(findings.get("passing_mentions") or [])
     return {"paper_id": paper_id, "available": True, "candidates": candidates,
             "body_checked": bool(works), "findings_works": len(works),
@@ -532,6 +546,8 @@ def dispose(pid, root, dry_run=False, render=True):
     existing_lines = list(summary.get("category_a") or [])
     formatting = findings.setdefault("formatting", [])
     existing_formatting = [rec for rec in formatting if isinstance(rec, dict)]
+    formatting_by_id = {rec.get("id"): rec for rec in existing_formatting
+                        if rec.get("id")}
     confirmed = collections.defaultdict(list)
     already = {}
     for item in candidates:
@@ -541,6 +557,13 @@ def dispose(pid, root, dry_run=False, render=True):
                     "reference-heading-wording"):
             match_kind, container = _existing_semantic_match(
                 item, findings, existing_lines, existing_formatting)
+            if (match_kind == "formatting"
+                    and isinstance(container, dict)
+                    and container.get("id") == fid):
+                # A previous formatting_apply pass wrote this seed record.
+                # Recompute it from the current candidate instead of treating
+                # our own output as an existing manual finding.
+                match_kind = None
             if match_kind:
                 already[fid] = (match_kind, container)
     for item in candidates:
@@ -612,11 +635,18 @@ def dispose(pid, root, dry_run=False, render=True):
             line = lines_by_key.get(("indent", ""), "")
         elif item.get("kind") == "reference-heading-wording" and disposition.get("category") == "A":
             line = lines_by_key.get(("heading", item.get("text", "")), "")
-        formatting.append({"id": fid, "kind": item.get("kind", ""),
-                           "category": "A" if line else "none",
-                           "issue_type": line or item.get("kind", ""),
-                           "paragraph_id": item.get("paragraph_id", ""),
-                           "text": item.get("text", ""), "disposition": disposition})
+        record = {"id": fid, "kind": item.get("kind", ""),
+                  "category": "A" if line else "none",
+                  "issue_type": line or item.get("kind", ""),
+                  "paragraph_id": item.get("paragraph_id", ""),
+                  "span": item.get("span", ""),
+                  "text": item.get("text", ""), "disposition": disposition}
+        if fid in formatting_by_id:
+            formatting_by_id[fid].clear()
+            formatting_by_id[fid].update(record)
+        else:
+            formatting.append(record)
+            formatting_by_id[fid] = record
     render_status = "skipped"
     if not dry_run:
         artifacts = [str(findings_path)]
@@ -642,5 +672,3 @@ def dispose(pid, root, dry_run=False, render=True):
             "rejected": sum(1 for value in dispositions.values()
                             if value.get("disposition") == "rejected"),
             "added": len(additions), "render": render_status}
-
-

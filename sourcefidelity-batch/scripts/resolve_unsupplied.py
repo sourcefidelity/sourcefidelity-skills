@@ -2,7 +2,8 @@
 """Resolve works with no supplied copy, once per unique work.
 
     python3 -I resolve_unsupplied.py --batch ROOT [--limit N] [--refresh]
-        [--dry-run] [--include-non-academic]
+        [--workers N] [--deadline-seconds S] [--dry-run]
+        [--include-non-academic] [--include-uncited] [--cjk-indexes]
 
 Only unresolved works without a supplied file are queried. Records are grouped
 by normalized citation fields so identical claims share one lookup. A DOI is
@@ -30,8 +31,11 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.parse
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +67,7 @@ ACADEMIC = {"article", "monograph", "chapter_authored_book",
             "chapter_edited_collection", "chapter_unknown_authorship"}
 CACHE_TTL = er.CACHE_TTL
 DATACITE = "https://api.datacite.org/dois"
+_ROUTE_LOCK = threading.Lock()
 
 
 def datacite_fields(attributes):
@@ -327,8 +332,10 @@ def lookup(record, root, cache, refresh=False, cjk=False):
                         source_key = str(record.get("source_key") or "")
                         if source_key:
                             try:
-                                native_query.set_route(root, source_key, "completed",
-                                                       "J-STAGE/CiNii or KISS/RISS search completed")
+                                with _ROUTE_LOCK:
+                                    native_query.set_route(
+                                        root, source_key, "completed",
+                                        "J-STAGE/CiNii or KISS/RISS search completed")
                             except (OSError, ValueError):
                                 pass
                 except Exception as exc:
@@ -464,7 +471,62 @@ def set_status(record, status, reason, result=None):
     }
 
 
-def main():
+def _lookup_task(record, root, cache_snapshot, refresh, cjk):
+    """Run one group lookup; caller owns persistence and merge."""
+    local_cache = dict(cache_snapshot)
+    result = lookup(record, root, local_cache, refresh=refresh, cjk=cjk)
+    key = cache_key(record)
+    return result, key, local_cache.get(key)
+
+
+def _apply_lookup_result(record, keys, result, registry, stats):
+    if result.get("_cached"):
+        stats["cached"] += 1
+    if result.get("provider"):
+        provider = result["provider"]
+        detail = result.get("detail") or {}
+        applied = 0
+        for key in keys:
+            outcome = er.apply(registry[key], provider,
+                               detail.get("via", ""), {**detail,
+                                                       "score": result.get("score")})
+            if outcome.get("applied"):
+                applied += 1
+                registry[key].pop("provider_error", None)
+                registry[key].pop("doi_conflict", None)
+                set_status(registry[key], "searched", "resolved", result)
+            else:
+                set_status(registry[key], "partial",
+                           outcome.get("reason", "unmapped_type"), result)
+        if applied:
+            stats["resolved"] += 1
+        else:
+            stats["errors"] += 1
+    elif result.get("reason") == "doi_mismatch":
+        stats["doi_mismatch"] += 1
+        for key in keys:
+            registry[key]["doi_conflict"] = {
+                "doi": (record.get("identity") or {}).get("doi", ""),
+                "provider_title": (result.get("candidate") or {}).get("title", ""),
+                "checked_at": now()}
+            set_status(registry[key], "partial", "doi_mismatch", result)
+    elif result["outcome"] in {"incomplete", "doi_resolves_elsewhere"}:
+        stats["errors"] += 1
+        for key in keys:
+            registry[key]["provider_error"] = result.get("error", "")
+            set_status(registry[key], "partial", result["reason"], result)
+    else:
+        stats["no_match"] += 1
+        for key in keys:
+            registry[key].pop("provider_error", None)
+            registry[key].pop("doi_conflict", None)
+            if not result["coverage"]["complete"]:
+                set_status(registry[key], "partial", "coverage_incomplete", result)
+            else:
+                set_status(registry[key], "searched", result["reason"], result)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--batch", required=True)
     ap.add_argument("--limit", type=int, default=0, help="maximum uncached groups to query")
@@ -476,7 +538,11 @@ def main():
                     help="also resolve references with no citing paper")
     ap.add_argument("--cjk-indexes", action="store_true",
                     help="after Crossref, query J-STAGE/CiNii or KISS/RISS by CJK title")
-    args = ap.parse_args()
+    ap.add_argument("--workers", type=int, default=4,
+                    help="concurrent group lookups (default 4)")
+    ap.add_argument("--deadline-seconds", type=int, default=0,
+                    help="wall-clock budget for lookups; 0 means no deadline")
+    args = ap.parse_args(argv)
     if args.limit < 0:
         ap.error("--limit cannot be negative")
     root = os.path.abspath(args.batch)
@@ -549,59 +615,62 @@ def main():
         print(json.dumps(stats, indent=1))
         return 0
 
-    for index, (ident, keys) in enumerate(pending, 1):
-        record = representative([registry[k] for k in keys])
-        result = lookup(record, root, cache, refresh=args.refresh,
-                        cjk=args.cjk_indexes)
-        result["coverage"] = coverage_for(record, result)
-        if result.get("_cached"):
-            stats["cached"] += 1
-        if result.get("provider"):
-            provider = result["provider"]
-            detail = result.get("detail") or {}
-            applied = 0
+    total = len(pending)
+    remaining = deque(pending)
+    workers = max(1, int(args.workers or 1))
+    active = {}
+    progress = 0
+    deadline_reached = False
+    started = time.monotonic()
+    stats["workers"] = workers
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while remaining or active:
+            while remaining and len(active) < workers and not deadline_reached:
+                if (args.deadline_seconds
+                        and time.monotonic() - started >= args.deadline_seconds):
+                    deadline_reached = True
+                    break
+                ident, keys = remaining.popleft()
+                record = representative([registry[k] for k in keys])
+                future = pool.submit(_lookup_task, record, root, dict(cache),
+                                     args.refresh, args.cjk_indexes)
+                active[future] = (ident, keys, record)
+            if not active:
+                break
+            done, _ = wait(active, timeout=1.0, return_when=FIRST_COMPLETED)
+            for future in done:
+                ident, keys, record = active.pop(future)
+                try:
+                    result, result_key, entry = future.result()
+                except Exception as exc:  # noqa: BLE001 - one group cannot stop the pass
+                    result = {"provider": None, "attempts": [], "query": "",
+                              "reason": f"error: {type(exc).__name__}",
+                              "outcome": "incomplete",
+                              "error": f"error: {type(exc).__name__}"}
+                    result_key, entry = cache_key(record), None
+                if entry is not None:
+                    cache[result_key] = entry
+                elif not result.get("_cached"):
+                    cache.pop(result_key, None)
+                result["coverage"] = coverage_for(record, result)
+                _apply_lookup_result(record, keys, result, registry, stats)
+                progress += 1
+                if not result.get("_cached"):
+                    er.save_cache(root, cache)
+                if progress % 25 == 0:
+                    print(f"  {progress}/{total} groups", file=sys.stderr)
+            if (args.deadline_seconds
+                    and time.monotonic() - started >= args.deadline_seconds):
+                deadline_reached = True
+    if remaining:
+        skipped["deadline_reached"] = skipped.get("deadline_reached", 0) + sum(
+            len(keys) for _, keys in remaining)
+        for _, keys in remaining:
             for key in keys:
-                outcome = er.apply(registry[key], provider,
-                                   detail.get("via", ""), {**detail,
-                                                           "score": result.get("score")})
-                if outcome.get("applied"):
-                    applied += 1
-                    registry[key].pop("provider_error", None)
-                    registry[key].pop("doi_conflict", None)
-                    set_status(registry[key], "searched", "resolved", result)
-                else:
-                    set_status(registry[key], "partial",
-                               outcome.get("reason", "unmapped_type"), result)
-            if applied:
-                stats["resolved"] += 1
-            else:
-                stats["errors"] += 1
-        elif result.get("reason") == "doi_mismatch":
-            stats["doi_mismatch"] += 1
-            for key in keys:
-                registry[key]["doi_conflict"] = {
-                    "doi": (record.get("identity") or {}).get("doi", ""),
-                    "provider_title": (result.get("candidate") or {}).get("title", ""),
-                    "checked_at": now()}
-                set_status(registry[key], "partial", "doi_mismatch", result)
-        elif result["outcome"] in {"incomplete", "doi_resolves_elsewhere"}:
-            stats["errors"] += 1
-            for key in keys:
-                registry[key]["provider_error"] = result.get("error", "")
-                set_status(registry[key], "partial", result["reason"], result)
-        else:
-            stats["no_match"] += 1
-            for key in keys:
-                registry[key].pop("provider_error", None)
-                registry[key].pop("doi_conflict", None)
-                if not result["coverage"]["complete"]:
-                    set_status(registry[key], "partial", "coverage_incomplete", result)
-                else:
-                    set_status(registry[key], "searched", result["reason"], result)
-        if not result.get("_cached"):
-            er.save_cache(root, cache)
-        if index % 25 == 0:
-            print(f"  {index}/{len(pending)} groups", file=sys.stderr)
+                if not registry[key].get("search", {}).get("attempts"):
+                    set_status(registry[key], "not_searched", "deadline_reached")
+        stats["deadline_reached"] = True
+    stats["processed"] = progress
 
     er.save_sidecar(root, registry)
     sr.apply_structure(registry, root)

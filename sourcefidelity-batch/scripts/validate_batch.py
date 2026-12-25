@@ -297,7 +297,7 @@ def check_formatting(root, pid):
             continue
         key = (rec.get("kind"), re.sub(r"\s+", " ",
                re.sub(r"[^a-z0-9]+", " ", str(rec.get("text") or "").casefold())).strip(),
-               rec.get("paragraph_id"))
+               rec.get("paragraph_id"), rec.get("span") or rec.get("locator") or "")
         if key in seen_records:
             warns.append("duplicate formatting record for the same title/locator")
             break

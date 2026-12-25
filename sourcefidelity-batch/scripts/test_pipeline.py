@@ -19,6 +19,7 @@ import sys
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -703,6 +704,64 @@ class BatchSearchOutcomeTests(unittest.TestCase):
         self.assertEqual(sum(r["search"]["outcome"] == "no_results" for r in second.values()), 2)
         self.assertEqual(sum(r["search"]["cached"] for r in second.values()), 1)
         self.assertEqual(fetch.call_count, 2)
+
+    def test_parallel_groups_run_in_same_wave(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source_registry.json"
+            works = {str(i): self.record(f"Archives collection {i}") for i in range(2)}
+            path.write_text(json.dumps({"works": works}), encoding="utf-8")
+            barrier = threading.Barrier(2, timeout=5)
+            calls = []
+
+            def fake_lookup(record, root, cache, refresh=False, cjk=False):
+                calls.append(record["identity"]["title"])
+                barrier.wait()
+                return {"provider": None, "reason": "no_match",
+                        "outcome": "no_results", "query": "bibliographic",
+                        "attempts": [{"provider": "crossref",
+                                      "query": "bibliographic",
+                                      "outcome": "no_results"}]}
+
+            argv = ["resolve_unsupplied.py", "--batch", tmp, "--workers", "2"]
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(ru, "lookup", side_effect=fake_lookup), \
+                    redirect_stdout(io.StringIO()):
+                ru.main()
+            saved = json.loads(path.read_text(encoding="utf-8"))["works"]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual({row["search"]["outcome"] for row in saved.values()},
+                         {"no_results"})
+
+    def test_deadline_skips_unstarted_groups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source_registry.json"
+            works = {str(i): self.record(f"Archives collection {i}") for i in range(2)}
+            path.write_text(json.dumps({"works": works}), encoding="utf-8")
+
+            def fake_lookup(record, root, cache, refresh=False, cjk=False):
+                time.sleep(1.1)
+                return {"provider": None, "reason": "no_match",
+                        "outcome": "no_results", "query": "bibliographic",
+                        "attempts": [{"provider": "crossref",
+                                      "query": "bibliographic",
+                                      "outcome": "no_results"}]}
+
+            argv = ["resolve_unsupplied.py", "--batch", tmp, "--workers", "1",
+                    "--deadline-seconds", "1"]
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", argv), \
+                    mock.patch.object(ru, "lookup", side_effect=fake_lookup), \
+                    redirect_stdout(out):
+                ru.main()
+            saved = json.loads(path.read_text(encoding="utf-8"))["works"]
+            stats = json.loads(out.getvalue())
+        self.assertTrue(stats.get("deadline_reached"))
+        self.assertEqual(sum(row["search_status"] == "not_searched"
+                             for row in saved.values()), 1)
+        skipped = [row for row in saved.values()
+                   if row["search_status"] == "not_searched"]
+        self.assertEqual(skipped[0]["search"]["reason"], "deadline_reached")
+        self.assertFalse(any(row.get("provider") for row in saved.values()))
 
 
 class DataCiteTests(unittest.TestCase):
@@ -12849,7 +12908,8 @@ class FormattingDedupTests(unittest.TestCase):
         work.mkdir(parents=True)
         (work / "formatting.json").write_text(json.dumps({"candidates": [{
             "id": "F1", "kind": "body-title-roman", "paragraph_id": "P2",
-            "text": "The Matrix", "observed": "roman"}]}), encoding="utf-8")
+            "span": "The Matrix", "text": "The Matrix",
+            "observed": "roman"}]}), encoding="utf-8")
         (work / "findings.json").write_text(json.dumps(findings), encoding="utf-8")
         (work / "candidates.json").write_text(json.dumps({"paragraphs": [
             {"id": "P2", "text": "The film The Matrix is discussed at length in this detailed paragraph today."}]}),
@@ -12884,7 +12944,60 @@ class FormattingDedupTests(unittest.TestCase):
             tmp.cleanup()
         self.assertEqual(len(findings["summary"]["category_a"]), 1)
         self.assertEqual(len(findings["formatting"]), 1)
-        self.assertEqual(findings["formatting_dispositions"]["F1"]["disposition"], "merged_into")
+        self.assertEqual(findings["formatting_dispositions"]["F1"]["disposition"], "confirmed")
+
+    def test_rerun_preserves_one_span_record(self):
+        tmp, root, work = self._setup({"works": [], "summary": {"category_a": []}})
+        try:
+            self._dispose(root)
+            first = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+            self._dispose(root)
+            second = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        finally:
+            tmp.cleanup()
+        self.assertEqual(len(second["formatting"]), 1)
+        self.assertEqual(second["formatting"][0]["span"], "The Matrix")
+        self.assertEqual(first["formatting"], second["formatting"])
+        self.assertEqual(first["formatting_dispositions"],
+                         second["formatting_dispositions"])
+        self.assertEqual(first["summary"]["category_a"], second["summary"]["category_a"])
+
+    def test_candidate_dedupe_keeps_distinct_spans(self):
+        items = [
+            {"id": "F1", "kind": "citation-et-al-form", "paragraph_id": "P19",
+             "span": "A et al. (2020)", "text": "et al.", "observed": "A et al. (2020)"},
+            {"id": "F2", "kind": "citation-et-al-form", "paragraph_id": "P19",
+             "span": "A et al. (2020)", "text": "et al.", "observed": "A et al. (2020)"},
+            {"id": "F3", "kind": "citation-et-al-form", "paragraph_id": "P19",
+             "span": "B et al. (2021)", "text": "et al.", "observed": "B et al. (2021)"},
+        ]
+        unique = formatting.dedupe_candidates(items)
+        self.assertEqual([item["id"] for item in unique], ["F1", "F2"])
+        self.assertEqual([item["span"] for item in unique],
+                         ["A et al. (2020)", "B et al. (2021)"])
+
+    def test_validator_distinguishes_distinct_spans(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / "_work" / "P1"
+            work.mkdir(parents=True)
+            (work / "formatting.json").write_text(json.dumps({"candidates": [
+                {"id": "F1"}, {"id": "F2"}]}), encoding="utf-8")
+            (work / "findings.json").write_text(json.dumps({
+                "formatting_dispositions": {"F1": {"disposition": "rejected"},
+                                            "F2": {"disposition": "rejected"}},
+                "summary": {"category_a": []},
+                "formatting": [
+                    {"id": "F1", "kind": "citation-et-al-form",
+                     "paragraph_id": "P19", "text": "et al.",
+                     "span": "A et al. (2020)"},
+                    {"id": "F2", "kind": "citation-et-al-form",
+                     "paragraph_id": "P19", "text": "et al.",
+                     "span": "B et al. (2021)"},
+                ]}), encoding="utf-8")
+            warns = vb.check_formatting(str(root), "P1")
+        self.assertFalse(any("duplicate formatting" in warning for warning in warns),
+                         warns)
 
     def test_existing_formatting_record_is_merged_not_duplicated(self):
         tmp, root, work = self._setup({
