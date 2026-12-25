@@ -10696,6 +10696,44 @@ class ConfirmNonexistenceTests(unittest.TestCase):
         out = self._eval(self._record(), {"identity": "nonexistent_as_cited"})
         self.assertEqual(out["state"], "confirmed_absent")
 
+    def test_host_result_with_translated_title_blocks_absence(self):
+        out = self._eval(
+            self._record(title="Yi he wei xin? Pan Zhongdang interview",
+                         author="Pan, Z., & Liu, Y", year="2017"),
+            {"identity": "unlocated_after_search",
+             "contents": {"status": "vacant_gap"}},
+            {"found": False, "limitation": ""},
+            {"ran": True, "results": [
+                {"title": "以何為新? 潘忠黨教授訪談錄", "year": "2017",
+                 "author": "潘忠黨；劉于思",
+                 "note": "Chinese title matches the cited interview"}]})
+        self.assertEqual(out["state"], "search_incomplete")
+
+    def test_host_result_with_issue_title_blocks_absence(self):
+        out = self._eval(
+            self._record(title="Notes on the auteur theory in 1962",
+                         author="Sarris, A", year="1962"),
+            {"identity": "unlocated_after_search",
+             "contents": {"status": "vacant_gap"}},
+            {"found": False, "limitation": ""},
+            {"ran": True, "results": [
+                {"title": "Film Culture Winter 1962-1963: Iss 27",
+                 "year": "1962",
+                 "note": "Issue carrying the auteur-theory essay"}]})
+        self.assertEqual(out["state"], "search_incomplete")
+
+    def test_doi_to_other_title_is_conflict_not_absence(self):
+        out = self._eval(
+            self._record(title="Disruption and reconstruction: micro-short drama",
+                         author="Zheng, X., Liu, R., & Li, Y", year="2025"),
+            {"identity": "unlocated_after_search",
+             "contents": {"status": "vacant_gap"},
+             "doi": {"status": "found", "title": "另一篇中文标题",
+                     "author": "Zheng, X.; Liu, R.; Li, Y", "year": "2025"}},
+            {"found": False, "limitation": ""},
+            {"ran": True, "results": []})
+        self.assertEqual(out["state"], "citation_conflict")
+
     def test_complete_negative_search_flags_not_found(self):
         out = self._eval(
             self._record(),

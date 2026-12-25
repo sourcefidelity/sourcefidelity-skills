@@ -249,11 +249,15 @@ def evaluate(record, resolver, openalex, host, link, archive):
 
     h = host or {}
     host_answered = bool(h.get("ran"))
+    host_results_present = bool(h.get("results"))
     host_match = any(identity_match(cited, {"title": r.get("title", ""),
                                             "year": r.get("year", "")})
                      for r in h.get("results") or [])
+    host_route_status = ("match" if host_match else "possible"
+                         if host_results_present else "no_match"
+                         if host_answered else "failed")
     routes.append(_route("host_search", " | ".join(q.get("query", "") for q in h.get("queries") or []),
-                         "match" if host_match else "no_match" if host_answered else "failed",
+                         host_route_status,
                          len(h.get("results") or []), "host web_search"))
 
     link_state = (link or {}).get("state", "")
@@ -292,24 +296,35 @@ def evaluate(record, resolver, openalex, host, link, archive):
         return {"state": "citation_conflict" if conflict else "present",
                 "confidence": "confirmed", "routes": routes, "decisive_signals": decisive}
 
-    if resolver_identity == "nonexistent_as_cited":
+    # A host worker was told to include only clear same-work records.  Its
+    # record can legitimately carry a translated title, an issue/container
+    # title, or another representation the literal title matcher cannot score.
+    # Presence of such a result rules out a decisive absence; surface it as
+    # incomplete/possible instead of creating a false confirmed_absent.
+    if host_results_present and not possible:
+        decisive.append("host_search_result_unmatched")
+        return {"state": "search_incomplete", "confidence": "probable",
+                "routes": routes, "decisive_signals": decisive}
+
+    if resolver_identity == "nonexistent_as_cited" and not possible:
         decisive.append("resolver_affirmative_absence")
         return {"state": "confirmed_absent", "confidence": "confirmed",
                 "routes": routes, "decisive_signals": decisive}
 
     if (kind == "article" and contents_status == "search_incomplete"
             and "no journal record matched" in str((resolver or {}).get("contents", {}).get("note", ""))
-            and host_answered and not host_match):
+            and host_answered and not host_match and not possible):
         decisive.append("journal_not_found")
         return {"state": "confirmed_absent", "confidence": "confirmed",
                 "routes": routes, "decisive_signals": decisive}
 
-    if kind == "article" and contents_status == "occupied" and not (oa_match or host_match):
+    if (kind == "article" and contents_status == "occupied"
+            and not (oa_match or host_match) and not possible):
         decisive.append("pages_occupied_no_title_match")
         return {"state": "confirmed_absent", "confidence": "confirmed",
                 "routes": routes, "decisive_signals": decisive}
 
-    if kind == "book" and contents_status == "absent":
+    if kind == "book" and contents_status == "absent" and not possible:
         decisive.append("two_strong_catalogues_zero")
         return {"state": "confirmed_absent", "confidence": "confirmed",
                 "routes": routes, "decisive_signals": decisive}
@@ -324,13 +339,14 @@ def evaluate(record, resolver, openalex, host, link, archive):
                         and not search_match and not doi_match)
     if doi_conflict:
         decisive.append("doi_resolves_to_other_work")
-        return {"state": "confirmed_absent", "confidence": "confirmed",
+        return {"state": "citation_conflict", "confidence": "probable",
                 "routes": routes, "decisive_signals": decisive}
     if kind == "web":
         if link_state in ("wrong-work", "wrong_work"):
             return {"state": "citation_conflict", "confidence": "confirmed",
                     "routes": routes, "decisive_signals": []}
-        if link_state == "dead" and arch and not arch.get("found") and host_answered and not host_match:
+        if (link_state == "dead" and arch and not arch.get("found")
+                and host_answered and not host_match and not possible):
             return {"state": "not_found_after_search", "confidence": "probable",
                     "routes": routes, "decisive_signals": []}
         if not identity.get("url") and not identity.get("doi"):
