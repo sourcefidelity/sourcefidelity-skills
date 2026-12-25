@@ -34,6 +34,7 @@ from sourcefidelity_core import uncited_claims  # noqa: E402
 from sourcefidelity_core import chronology  # noqa: E402
 from sourcefidelity_core import findings_schema  # noqa: E402
 from sourcefidelity_core import evaluative  # noqa: E402
+from sourcefidelity_core import uncited_verification as verification_core  # noqa: E402
 
 import document_profile  # noqa: E402
 import file_digest  # noqa: E402
@@ -369,6 +370,103 @@ def hyperlink_scope_lines(summary):
     return ["Hyperlinks: " + "; ".join(parts) + f". HL total: {hl} (HL = distinct works missing a required DOI or URL under APA 7, or supplying a non-permanent or wrong-work one; counted once per work)."]
 
 
+def _vcell(value, limit=180):
+    return str(value or "").replace("|", "/").replace("\n", " ")[:limit]
+
+
+def _verification_evidence(evidence):
+    parts = []
+    for item in evidence or []:
+        source = item.get("publisher") or item.get("title") or "source"
+        parts.append(
+            f"“{_vcell(item.get('quote'), 220)}” — {_vcell(source, 100)}, "
+            f"{_vcell(item.get('url'), 160)} (accessed {_vcell(item.get('accessed_at'), 30)})")
+    return " | ".join(parts)
+
+
+def verification_review_lines(block):
+    """Render the separate factual-accuracy section for review.md."""
+    counts = block.get("counts") or {}
+    lines = ["## 4c. Uncited claim verification", "",
+             "This is a separate factual-accuracy check of eligible uncited claims. "
+             "It does not change Category A/B findings or source-use judgments, and "
+             "a factual-accuracy finding is not evidence of misconduct.", "",
+             f"Eligible claims: {counts.get('eligible', 0)}; checked: "
+             f"{counts.get('checked', 0)}. Verdicts: supported {counts.get('supported', 0)}; "
+             f"qualified {counts.get('qualified', 0)}; contradicted "
+             f"{counts.get('contradicted', 0)}; not established "
+             f"{counts.get('not_established', 0)}; not assessed "
+             f"{counts.get('not_assessed', 0)}."]
+    if block.get("opt_out"):
+        lines += ["", "Coordinator opt-out recorded; no claims were verified."]
+        lines.append("")
+        return lines
+    findings = block.get("findings") or []
+    if findings:
+        lines += ["", "### Factual-accuracy findings", "",
+                  "| V | Claim | Locator | Evidence |",
+                  "| --- | --- | --- | --- |"]
+        for finding in findings:
+            lines.append(
+                f"| {_vcell(finding.get('id'), 10)} | {_vcell(finding.get('claim_id'), 20)} — "
+                f"{_vcell(finding.get('text'), 220)} | "
+                f"{_vcell(finding.get('reason'), 160)} | "
+                f"{_verification_evidence(finding.get('evidence') or [])} |")
+        lines += ["", "A factual-accuracy finding records a contradiction by independent "
+                      "evidence; it does not imply intent or misconduct.", ""]
+    claims = block.get("claims") or []
+    qualified = [claim for claim in claims if claim.get("status") == "qualified"]
+    if qualified:
+        lines += ["### Qualified or limited evidence", ""]
+        for claim in qualified:
+            lines.append(
+                f"- **{claim.get('claim_id')}** — {_vcell(claim.get('text'), 240)} — "
+                f"{_vcell(claim.get('reason'), 180)} Evidence: "
+                f"{_verification_evidence(claim.get('evidence') or [])}")
+        lines.append("")
+    not_established = [claim for claim in claims
+                       if claim.get("status") == "not_established"]
+    if not_established:
+        lines += ["### Not established by the search", ""]
+        lines.append(", ".join(
+            f"{claim.get('claim_id')} ({_vcell(claim.get('reason'), 80)})"
+            if claim.get("reason") else str(claim.get("claim_id"))
+            for claim in not_established))
+        lines.append("")
+    not_assessed = [claim for claim in claims
+                    if claim.get("status") == "not_assessed"]
+    if not_assessed:
+        lines += ["### Not assessed", ""]
+        for claim in not_assessed:
+            lines.append(f"- {claim.get('claim_id')}: "
+                         f"{claim.get('skip_reason') or 'not_assessed'}"
+                         + (f" — {_vcell(claim.get('reason'), 160)}"
+                            if claim.get("reason") else ""))
+        lines.append("")
+    return lines
+
+
+def verification_ledger_lines(block):
+    counts = block.get("counts") or {}
+    lines = ["", "## 4c. Uncited claim verification", "",
+             f"Eligible claims: {counts.get('eligible', 0)}; contradicted: "
+             f"{counts.get('contradicted', 0)}; opt-out: "
+             f"{'yes' if block.get('opt_out') else 'no'}."]
+    findings = block.get("findings") or []
+    if findings:
+        lines += ["", "| V | Claim | Claim text | Evidence |",
+                  "| --- | --- | --- | --- |"]
+        for finding in findings:
+            lines.append(
+                f"| {_vcell(finding.get('id'), 10)} | "
+                f"{_vcell(finding.get('claim_id'), 20)} | "
+                f"{_vcell(finding.get('text'), 240)} | "
+                f"{_verification_evidence(finding.get('evidence') or [])} |")
+    else:
+        lines.append("No factual-accuracy findings.")
+    return lines
+
+
 def render_summary(*args, **kwargs):
     """The rendered summary plus the classified link block when findings carry it."""
     data = _render_summary(*args, **kwargs)
@@ -586,6 +684,10 @@ def render_md(paper, findings, occ_counts, registry, metrics=None):
                         if item.get('apparent_source_r_id') else ""))
     lines.append("")
 
+    block = findings.get("uncited_claim_verification")
+    if isinstance(block, dict):
+        lines.extend(verification_review_lines(block))
+
     if findings.get("limitations"):
         lines.append("## 5. Limitations")
         lines.append("")
@@ -749,6 +851,9 @@ def _render_summary(paper, findings, occ_counts, registry, profile, root, metric
     }
     if metrics:
         result["review_metrics"] = metrics
+    block = findings.get("uncited_claim_verification")
+    if isinstance(block, dict):
+        result["uncited_claim_verification"] = verification_core.summary_block(block)
     return result
 
 
@@ -803,6 +908,9 @@ def render_ledger(paper, findings, occ_counts):
         lines.append(f"| {cell(mark.get('occurrence_id'), 20)} | {cell(mark.get('claim_id'), 20)} | "
                      f"{cell(mark.get('source_key'), 80)} | {cell(mark.get('category'), 40)} | "
                      f"{cell(mark.get('confidence'), 10)} | {cell(mark.get('rationale'))} |")
+    block = findings.get("uncited_claim_verification")
+    if isinstance(block, dict):
+        lines.extend(verification_ledger_lines(block))
     lines += ["", "## 5. Pending items", ""]
     pending = findings.get("pending", []) or []
     if pending:

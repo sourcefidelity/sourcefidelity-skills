@@ -13,7 +13,7 @@
 
 ## 2. Verification record
 
-- `sourcefidelity-batch/scripts/test_pipeline.py` — 1079 tests passing at the last local run.
+- `sourcefidelity-batch/scripts/test_pipeline.py` — 1085 tests passing at the last local run.
 - `scripts/check_docs.py` — passes; all three suites pass; fresh-clone audit passed after the R200 rewrite.
 - Historical verification notes and development-case details are kept in the private review workspace rather than the public repository.
 

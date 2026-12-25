@@ -346,6 +346,33 @@ def main():
     w("- A candidate is a question for the worker, not a finding; candidates without a "
       "disposition are a coverage gap, not cleanliness.\n")
 
+    verification_rows = [(r.get("paper_id"), r.get("uncited_claim_verification") or {})
+                         for r in rows]
+    if any(block for _, block in verification_rows):
+        w("## Uncited claim verification\n")
+        w("This is a separate factual-accuracy check of eligible uncited claims; it "
+          "does not change Category A/B findings, source-use judgments or integrity flags.\n")
+        w("| Paper | Eligible | Checked | Supported | Qualified | Contradicted | "
+          "Not established | Not assessed | V findings |")
+        w("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        totals = {key: 0 for key in ("eligible", "checked", "supported", "qualified",
+                                     "contradicted", "not_established", "not_assessed",
+                                     "findings")}
+        for pid, block in verification_rows:
+            counts = block.get("counts") or {}
+            for key in totals:
+                totals[key] += int(counts.get(key, 0) or 0)
+            w(f"| {pid} | {counts.get('eligible', 0)} | {counts.get('checked', 0)} | "
+              f"{counts.get('supported', 0)} | {counts.get('qualified', 0)} | "
+              f"{counts.get('contradicted', 0)} | {counts.get('not_established', 0)} | "
+              f"{counts.get('not_assessed', 0)} | {counts.get('findings', 0)} |")
+        w(f"| **Total** | {totals['eligible']} | {totals['checked']} | "
+          f"{totals['supported']} | {totals['qualified']} | {totals['contradicted']} | "
+          f"{totals['not_established']} | {totals['not_assessed']} | {totals['findings']} |\n")
+    else:
+        w("## Uncited claim verification\n")
+        w("Not recorded for this batch.\n")
+
     w("## Flagged papers\n")
     flagged = []
     for r in rows:

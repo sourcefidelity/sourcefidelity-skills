@@ -60,6 +60,10 @@ verifies and restores every path on failure.
 
 **Atomic claim / claim coverage**: one checkable factual assertion within a passage, and the structured record of whether it is supported, qualified, not established or not assessed. The visible report keeps one C or U entry; claim coverage is an internal audit layer.
 
+**Uncited claim verification**: the independent factual-accuracy check of an eligible uncited atomic claim against external evidence. It is separate from attribution and source-use judgments, does not change Category A/B, and never triggers an integrity flag. Its verdicts reuse the claim-coverage vocabulary; only evidence-backed contradiction is a factual-accuracy finding, and `not_established` is not a finding.
+
+**Factual-accuracy finding**: a documented contradiction of an eligible uncited claim supported by independent evidence. It is reported separately from Category A/B and is not evidence of misconduct.
+
 **Reference-list correspondence**: whether every reference entry is cited and every in-text citation has a matching reference entry. An uncited reference and a citation without a reference are separate findings.
 
 ## Link states

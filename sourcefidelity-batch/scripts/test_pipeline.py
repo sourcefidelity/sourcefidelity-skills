@@ -61,6 +61,8 @@ import source_scope as scope  # noqa: E402
 import kind_coverage as kc  # noqa: E402
 import cjk_indexes  # noqa: E402
 import native_query as nq  # noqa: E402
+import claim_factcheck as cf  # noqa: E402
+from sourcefidelity_core import uncited_verification as core_uv  # noqa: E402
 import enrich_registry as er  # noqa: E402
 import evidence_benchmark as eb  # noqa: E402
 import evidence_select as ev  # noqa: E402
@@ -15318,6 +15320,213 @@ class BoundedStageAutomationTests(unittest.TestCase):
             nra.normalize(str(root))
             fixed = json.loads((root / "paper" / "findings.json").read_text())
             self.assertEqual(fixed["occurrences"][0]["retrieval_attempt"], "no_copy")
+
+
+
+class UncitedVerificationTests(unittest.TestCase):
+    """R236: separate evidence-backed verification of eligible uncited claims."""
+
+    def _evidence(self, source_type="primary_official", host="agency.gov",
+                  quote="Official record states the figure is 42 percent.",
+                  title="Official statistical record"):
+        return {"source_type": source_type, "title": title, "publisher": "Agency",
+                "url": f"https://{host}/record", "accessed_at": "2026-12-25",
+                "quote": quote, "locator": "table 1"}
+
+    def _claim(self, text="The programme reached 42 percent of households in 2024.",
+               status="uncited_factual_claim"):
+        return {"claim_id": "U1.1", "u_id": "U1", "text": text,
+                "text_sha256": core_uv.text_hash(text), "status": status,
+                "expected_source": "official record", "locator": "P1"}
+
+    def _findings(self, count=2):
+        uncited = []
+        for number in range(1, count + 1):
+            text = f"Claim number {number} reports 42 percent of households in 2024."
+            uncited.append({
+                "id": f"U{number}", "paragraph_id": f"P{number}",
+                "locator": f"P{number}", "statement": text, "text": text,
+                "expected_source": "official record", "signals": ["fact"],
+                "category": "B", "claim_status": "uncited_factual_claim",
+                "claim_coverage": [{"claim_id": f"U{number}.1",
+                                    "parent_id": f"U{number}", "text": text,
+                                    "status": "uncited_factual_claim",
+                                    "expected_source": "official record"}]})
+        return {"paper_id": "P1", "title": "A paper title", "date": "2026-12-25",
+                "status": "complete", "summary": {}, "occurrences": [],
+                "references": [], "works": [], "uncited": uncited}
+
+    def _batch(self, count=2):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        folder = root / "P1"
+        work = root / "_work" / "P1"
+        folder.mkdir()
+        work.mkdir(parents=True)
+        (folder / "summary.json").write_text(json.dumps({"status": "complete"}))
+        findings = self._findings(count)
+        (work / "findings.json").write_text(json.dumps(findings, ensure_ascii=False),
+                                             encoding="utf-8")
+        return root, folder, work, findings
+
+    def test_eligible_claims_require_factual_status_and_no_apparent_source(self):
+        findings = {"uncited": [
+            {"id": "U1", "locator": "P1", "claim_coverage": [
+                {"claim_id": "U1.1", "text": "A factual claim with 42 percent in 2024.",
+                 "status": "uncited_factual_claim"}]},
+            {"id": "U2", "locator": "P2", "claim_coverage": [
+                {"claim_id": "U2.1", "text": "This is analysis.", "status": "analysis"}]},
+            {"id": "U3", "locator": "P3", "apparent_source_r_id": "R1",
+             "claim_coverage": [{"claim_id": "U3.1", "text": "Claim with source.",
+                                  "status": "uncited_factual_claim"}]},
+            {"id": "U4", "locator": "P4", "expected_source": "official record",
+             "claim_coverage": [{"claim_id": "U4.1", "text": "Claim requiring an official source 2025.",
+                                  "status": "source_required"}]},
+            {"id": "U5", "locator": "P5", "claim_coverage": [
+                {"claim_id": "U5.1", "text": "A quotation without citation here.",
+                 "status": "quotation_without_citation"}]},
+        ]}
+        claims = core_uv.eligible_claims(findings)
+        self.assertEqual([claim["claim_id"] for claim in claims], ["U1.1", "U4.1"])
+        self.assertTrue(all(claim["text_sha256"] for claim in claims))
+
+    def test_evidence_standard_and_response_validation(self):
+        claim = self._claim()
+        primary = self._evidence()
+        secondary = self._evidence("peer_reviewed", "journal.test")
+        other = self._evidence("major_reporting", "news.test")
+        valid = core_uv.normalize_response_claim({
+            "claim_id": "U1.1", "verdict": "contradicted", "confidence": "high",
+            "reason": "Official record gives a different figure.",
+            "evidence": [primary]}, claim)
+        self.assertEqual(valid["status"], "contradicted")
+        self.assertTrue(core_uv.evidence_strength([secondary, other])["sufficient"])
+        with self.assertRaises(ValueError):
+            core_uv.normalize_response_claim({
+                "claim_id": "U1.1", "verdict": "contradicted", "reason": "Only one weak source.",
+                "evidence": [secondary]}, claim)
+        same_host = self._evidence("peer_reviewed", "journal.test", title="Another record")
+        with self.assertRaises(ValueError):
+            core_uv.normalize_response_claim({
+                "claim_id": "U1.1", "verdict": "supported", "reason": "Two same-host items.",
+                "evidence": [secondary, same_host]}, claim)
+        with self.assertRaises(ValueError):
+            core_uv.normalize_response_claim({
+                "claim_id": "U1.1", "verdict": "excluded"}, claim)
+        excluded = core_uv.normalize_response_claim({
+            "claim_id": "U1.1", "verdict": "excluded",
+            "skip_reason": "common_knowledge"}, claim)
+        self.assertEqual((excluded["status"], excluded["skip_reason"]),
+                         ("not_assessed", "common_knowledge"))
+        unestablished = core_uv.normalize_response_claim({
+            "claim_id": "U1.1", "verdict": "not_established",
+            "reason": "Search ran but found no decisive source.", "evidence": []}, claim)
+        self.assertEqual(unestablished["status"], "not_established")
+
+    def test_emit_budget_record_apply_and_render(self):
+        root, folder, work, findings = self._batch(3)
+        emitted = cf.emit(str(root), budget=1)
+        self.assertEqual(emitted["emitted"], 1)
+        block = json.loads((work / "claim-verification.json").read_text(encoding="utf-8"))
+        self.assertEqual(block["counts"]["eligible"], 3)
+        self.assertEqual(block["counts"]["not_assessed_reasons"]
+                         .get("budget_exhausted"), 2)
+        request = json.loads((work / "claim-verification-request.json").read_text(encoding="utf-8"))
+        self.assertEqual(request["schema"], core_uv.REQUEST_VERSION)
+        pending_id = request["claims"][0]["claim_id"]
+        response = {"schema": core_uv.RESPONSE_VERSION, "paper_id": "P1", "claims": [{
+            "claim_id": pending_id, "verdict": "contradicted", "confidence": "high",
+            "reason": "The official record gives a different figure.",
+            "evidence": [self._evidence()]}]}
+        response_path = root / "response.json"
+        response_path.write_text(json.dumps(response), encoding="utf-8")
+        recorded = cf.record(str(root), str(response_path))
+        self.assertEqual(recorded["papers"][0]["recorded"], 1)
+        applied = cf.apply(str(root), "P1", render=False)
+        self.assertTrue(applied["rendered"] is False)
+        self.assertEqual(applied["counts"]["contradicted"], 1)
+        updated = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        block = updated["uncited_claim_verification"]
+        self.assertEqual(block["findings"][0]["id"], "V1")
+        self.assertEqual(block["findings"][0]["evidence"][0]["url"],
+                         "https://agency.gov/record")
+        evidence = block["findings"][0]["evidence"][0]
+        snapshot = work / evidence["snapshot_path"]
+        self.assertTrue(snapshot.is_file())
+        self.assertEqual(hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                         evidence["snapshot_sha256"])
+        self.assertEqual(updated["uncited"][0]["claim_coverage"][0]["status"],
+                         "uncited_factual_claim")
+
+        paper = {"paper_id": "P1", "path": "paper.docx",
+                 "word_counts": {"total": 100, "text": 100, "references": 0}}
+        text = rr.render_md(paper, updated, rr.counts(updated), {})
+        self.assertIn("## 4c. Uncited claim verification", text)
+        self.assertIn("| V1 |", text)
+        self.assertIn("https://agency.gov/record", text)
+        self.assertNotIn("fabricated", text.lower())
+        ledger = rr.render_ledger(paper, updated, rr.counts(updated))
+        self.assertIn("| V1 |", ledger)
+        summary = rr.render_summary(paper, updated, rr.counts(updated), {}, {},
+                                    str(root))
+        self.assertEqual(summary["uncited_claim_verification"]["findings"][0]["id"], "V1")
+        self.assertEqual(summary["uncited_claim_verification"]["counts"]["contradicted"], 1)
+
+    def test_invalid_worker_evidence_is_not_a_finding(self):
+        root, _folder, work, _findings = self._batch(1)
+        cf.emit(str(root), budget=5)
+        pending = json.loads((work / "claim-verification.json").read_text(
+            encoding="utf-8"))["claims"][0]["claim_id"]
+        response = {"schema": core_uv.RESPONSE_VERSION, "paper_id": "P1", "claims": [{
+            "claim_id": pending, "verdict": "contradicted",
+            "reason": "No evidence supplied."}]}
+        path = root / "bad-response.json"
+        path.write_text(json.dumps(response), encoding="utf-8")
+        cf.record(str(root), str(path))
+        cf.apply(str(root), "P1", render=False)
+        block = json.loads((work / "claim-verification.json").read_text(encoding="utf-8"))
+        self.assertEqual(block["counts"]["findings"], 0)
+        self.assertEqual(block["claims"][0]["skip_reason"], "worker_invalid")
+
+    def test_opt_out_and_pending_are_nonblocking_limitations(self):
+        root, _folder, work, _findings = self._batch(2)
+        result = cf.emit(str(root), opt_out=True)
+        self.assertEqual(result["emitted"], 0)
+        self.assertFalse((work / "claim-verification-request.json").exists())
+        block = json.loads((work / "claim-verification.json").read_text(encoding="utf-8"))
+        self.assertTrue(block["opt_out"])
+        self.assertEqual(block["counts"]["not_assessed"], 2)
+        self.assertEqual({r["skip_reason"] for r in block["claims"]}, {"opt_out"})
+        cf.apply(str(root), "P1", render=False)
+        root2, _folder2, work2, findings2 = self._batch(1)
+        cf.emit(str(root2), budget=5)
+        cf.apply(str(root2), "P1", render=False)
+        updated = json.loads((work2 / "findings.json").read_text(encoding="utf-8"))
+        self.assertEqual(updated["uncited_claim_verification"]["counts"]["not_assessed"], 1)
+        self.assertEqual(updated["uncited_claim_verification"]["counts"]["findings"], 0)
+
+    def test_validate_batch_warns_missing_block_and_accepts_valid_block(self):
+        root, _folder, work, findings = self._batch(1)
+        errors, warnings = vb.check_claim_verification(str(root), "P1", findings, {})
+        self.assertEqual(errors, [])
+        self.assertTrue(any("uncited claim verification not run" in warning for warning in warnings))
+        cf.emit(str(root), budget=5)
+        pending = json.loads((work / "claim-verification.json").read_text(
+            encoding="utf-8"))["claims"][0]["claim_id"]
+        response = {"schema": core_uv.RESPONSE_VERSION, "paper_id": "P1", "claims": [{
+            "claim_id": pending, "verdict": "supported", "confidence": "high",
+            "evidence": [self._evidence()]}]}
+        path = root / "good.json"
+        path.write_text(json.dumps(response), encoding="utf-8")
+        cf.record(str(root), str(path))
+        cf.apply(str(root), "P1", render=False)
+        updated = json.loads((work / "findings.json").read_text(encoding="utf-8"))
+        summary = {"uncited_claim_verification": core_uv.summary_block(
+            updated["uncited_claim_verification"])}
+        errors, warnings = vb.check_claim_verification(str(root), "P1", updated, summary)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
 
 
 if __name__ == "__main__":

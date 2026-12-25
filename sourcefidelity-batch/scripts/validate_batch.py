@@ -23,6 +23,7 @@ import render_review  # noqa: E402
 from sourcefidelity_core import finding_counts
 from sourcefidelity_core import not_judged
 from sourcefidelity_core import reference_language
+from sourcefidelity_core import uncited_verification
 import formatting  # noqa: E402
 import uncited_adjudicate  # noqa: E402
 import json
@@ -406,6 +407,35 @@ def native_route_warnings(root, registry):
     return warnings
 
 
+def check_claim_verification(root, pid, findings, summary):
+    """Validate the separate uncited-claim verification block and its coverage."""
+    errors, warnings = [], []
+    findings = findings if isinstance(findings, dict) else {}
+    summary = summary if isinstance(summary, dict) else {}
+    eligible = uncited_verification.eligible_claims(findings)
+    block = findings.get("uncited_claim_verification")
+    summary_block = summary.get("uncited_claim_verification")
+    if not isinstance(block, dict):
+        if eligible:
+            warnings.append(
+                f"uncited claim verification not run for {len(eligible)} eligible claim(s); "
+                "run claim_factcheck.py emit")
+        return errors, warnings
+    errors += [f"uncited claim verification: {error}" for error in
+               uncited_verification.validate_block(
+                   block, [claim["claim_id"] for claim in eligible])]
+    if not isinstance(summary_block, dict):
+        warnings.append("summary lacks uncited_claim_verification block")
+    else:
+        expected = uncited_verification.summary_block(block)
+        if summary_block.get("counts") != expected.get("counts"):
+            errors.append("uncited claim verification summary counts do not match findings")
+        if ([item.get("id") for item in summary_block.get("findings") or []]
+                != [item.get("id") for item in expected.get("findings") or []]):
+            errors.append("uncited claim verification summary V findings do not match findings")
+    return errors, warnings
+
+
 def report_total_errors(root, summaries):
     """Compare the batch report's Total row with the current summaries."""
     path = os.path.join(root, "batch_report.md")
@@ -466,11 +496,19 @@ def main():
         except ValueError:
             summary = {}
         nerrs = check_nonexistence(root, pid, summary, registry) if summary else []
+        findings = {}
+        findings_path = os.path.join(root, "_work", pid, "findings.json")
+        if os.path.exists(findings_path):
+            try:
+                findings = json.load(open(findings_path, encoding="utf-8"))
+            except ValueError:
+                findings = {}
+        verrs, vwarns = check_claim_verification(root, pid, findings, summary)
         rerrs = check_reference_correspondence(root, pid, summary) if summary else []
-        nerrs += rerrs
+        nerrs += rerrs + verrs
         format_warns = check_formatting(root, pid) if summary else []
         errors += [f"{pid}: {e}" for e in errs + ferrs + nerrs]
-        warnings += [f"{pid}: {w}" for w in warns + fwarns + format_warns]
+        warnings += [f"{pid}: {w}" for w in warns + fwarns + format_warns + vwarns]
     warnings += native_route_warnings(root, registry)
     summaries = []
     for path in files:
