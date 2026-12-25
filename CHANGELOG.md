@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- R235 non-English search gate: `native_query.py plan --emit` finds unresolved likely other-language works of any kind, `gate` exits nonzero until their native routes are completed, `set_route` syncs the registry record, and `validate_batch` warns about unfinished routes.
 - R233/R234 follow-ups from the real rerun: formatting candidates now keep `span` identity and dedupe rerun records (clearing the duplicate-formatting warnings), and `resolve_unsupplied.py` runs group lookups concurrently with parent-merged caches and an optional deadline.
 - R232 false-absence hardening after the real rerun: translated/issue-level host matches and a DOI pointing to another title are no longer treated as decisive absence (`search_incomplete` / `citation_conflict` instead of `confirmed_absent`). Added regression tests and corrected the smoke-rehearsal placement note.
 - R231 time-boxed batch workflow: SKILL/BATCH_ADDENDUM now require a bounded acquisition wave before independent reviews, background acquisition and reappraisal for late sources. Added `smoke_rehearsal.py` (DOCX+PDF, non-P IDs, short per-work timeout) and a regression test.

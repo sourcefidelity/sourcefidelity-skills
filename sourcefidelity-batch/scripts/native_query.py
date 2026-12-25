@@ -7,6 +7,8 @@
     native_query.py record-identity --root ROOT --paper P --key KEY --response FILE
     native_query.py route --root ROOT --key KEY --status completed|incomplete
     native_query.py status --root ROOT --paper P --key KEY
+    native_query.py plan --root ROOT [--paper P] [--emit] [--out FILE]
+    native_query.py gate --root ROOT [--paper P]
 
 The proposal and cross-script answers are model work; this script only emits
 hash-bound requests and validates the fixed response schemas. Neither proposal
@@ -110,6 +112,15 @@ def set_route(root, key, status, evidence=""):
     store = routes(root)
     store[key] = {"status": status, "checked_at": now(), "evidence": str(evidence)[:300]}
     write_json(routes_path(root), store)
+    # Keep the registry record in step with the route file.  source_registry.py
+    # also reads this file on rebuild, but a route completed after the last
+    # rebuild must be visible to the pre-review gate and absence guard now.
+    registry_path = os.path.join(root, "source_registry.json")
+    payload = load(registry_path, {})
+    works = payload.get("works") if isinstance(payload, dict) else None
+    if isinstance(works, dict) and key in works and isinstance(works[key], dict):
+        works[key]["native_script_route"] = store[key]
+        write_json(registry_path, payload)
     return store[key]
 
 
@@ -253,6 +264,75 @@ def status(root, paper, key):
             "identity": load(request_path(root, paper, key, "identity.record"), {})}
 
 
+def _paper_for(record, preferred=""):
+    papers = [str(value) for value in (record.get("papers") or []) if value]
+    if preferred and preferred in papers:
+        return preferred
+    return papers[0] if papers else (preferred or "paper")
+
+
+def pending(root, paper=""):
+    """Unresolved likely-other-language works whose native route is not done."""
+    payload = load(os.path.join(root, "source_registry.json"), {})
+    works = payload.get("works") if isinstance(payload, dict) else {}
+    route_map = routes(root)
+    rows = []
+    for key, record in (works or {}).items():
+        if not isinstance(record, dict):
+            continue
+        if paper and paper not in (record.get("papers") or []):
+            continue
+        if record.get("supplied_file") or record.get("selected_representation"):
+            continue
+        if record.get("identity_status") not in (None, "", "unresolved"):
+            continue
+        identity = record.get("identity") or {}
+        signals = rl.other_language_signals(identity)
+        if not signals:
+            continue
+        owner = _paper_for(record, paper)
+        route = route_map.get(key) or record.get("native_script_route") or {}
+        state = rl.native_route_state({**record, "native_script_route": route})
+        if state == "completed":
+            continue
+        proposal = load(request_path(root, owner, key, "proposal.record"), {})
+        native_title = (proposal.get("native_title")
+                        or rl.native_title_from_cited(identity.get("title", "")))
+        rows.append({"source_key": key, "paper": owner, "signals": signals,
+                     "route_state": state, "native_title": native_title,
+                     "proposal_record": bool(proposal)})
+    return rows
+
+
+def plan(root, paper="", emit=False, out=""):
+    """Enumerate pending likely-other-language work; optionally emit proposals."""
+    rows = pending(root, paper)
+    if emit:
+        for row in rows:
+            if row["route_state"] == "completed":
+                continue
+            result = propose(root, row["paper"], row["source_key"])
+            row["proposal_status"] = result.get("status", "")
+            refreshed = routes(root).get(row["source_key"]) or {}
+            row["route_state"] = rl.native_route_state({
+                "identity": registry_record(root, row["source_key"]).get("identity", {}),
+                "native_script_route": refreshed})
+    result = {"schema": "native-query-plan-v1", "generated": now(),
+              "total": len(rows), "pending": rows,
+              "with_native_title": sum(1 for row in rows if row.get("native_title"))}
+    if out:
+        write_json(out, result)
+    return result
+
+
+def gate(root, paper=""):
+    """Fail while an unresolved likely-other-language work lacks a completed route."""
+    rows = pending(root, paper)
+    blockers = list(rows)
+    return {"schema": "native-query-gate-v1", "ok": not blockers,
+            "checked": len(rows), "blockers": blockers}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="mode", required=True)
@@ -272,6 +352,14 @@ def main(argv=None):
     route.add_argument("--key", required=True)
     route.add_argument("--status", required=True, choices=("completed", "incomplete"))
     route.add_argument("--evidence", default="")
+    plan_cmd = sub.add_parser("plan")
+    plan_cmd.add_argument("--root", required=True)
+    plan_cmd.add_argument("--paper", default="")
+    plan_cmd.add_argument("--emit", action="store_true")
+    plan_cmd.add_argument("--out", default="")
+    gate_cmd = sub.add_parser("gate")
+    gate_cmd.add_argument("--root", required=True)
+    gate_cmd.add_argument("--paper", default="")
     args = parser.parse_args(argv)
     root = os.path.abspath(args.root)
     try:
@@ -285,10 +373,14 @@ def main(argv=None):
             result = record_identity(root, args.paper, args.key, args.response)
         elif args.mode == "route":
             result = set_route(root, args.key, args.status, args.evidence)
+        elif args.mode == "plan":
+            result = plan(root, args.paper, args.emit, args.out)
+        elif args.mode == "gate":
+            result = gate(root, args.paper)
         else:
             result = status(root, args.paper, args.key)
         print(json.dumps(result, ensure_ascii=False, indent=1))
-        return 0
+        return 1 if args.mode == "gate" and not result.get("ok") else 0
     except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"native query: {error}", file=sys.stderr)
         return 1

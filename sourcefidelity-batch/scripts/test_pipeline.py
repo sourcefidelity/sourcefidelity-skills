@@ -8175,6 +8175,85 @@ class R47fTests(unittest.TestCase):
             nq.record_identity(str(self.root), "paper", "zh-pan-2016", str(path))
 
 
+class NativeSearchGateTests(unittest.TestCase):
+    """R235: likely other-language work must not skip its native search."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        works = {
+            "zh-web": {
+                "work_kind": "web", "identity_status": "unresolved",
+                "papers": ["P1"],
+                "identity": {"title": "灼灼金帐栖 | 限定收信 & 限时活动8月9日开启",
+                             "author": "", "year": "2025",
+                             "verbatim": "灼灼金帐栖 | 限定收信 & 限时活动8月9日开启"}},
+            "zh-roman": {
+                "work_kind": "article", "identity_status": "unresolved",
+                "papers": ["P2"],
+                "identity": {
+                    "title": "Wang luo chu ban yan jiu (Research on network publishing)",
+                    "author": "Pan, Y.", "year": "2016",
+                    "verbatim": "Pan, Y. (2016). Wang luo chu ban yan jiu "
+                                "(Research on network publishing)."}},
+            "zh-done": {
+                "work_kind": "article", "identity_status": "unresolved",
+                "papers": ["P1"],
+                "native_script_route": {"status": "completed"},
+                "identity": {"title": "数据权利研究", "author": "Pan, Y.",
+                             "year": "2016", "verbatim": "Pan (2016). 数据权利研究."}},
+            "en": {
+                "work_kind": "article", "identity_status": "unresolved",
+                "papers": ["P1"],
+                "identity": {"title": "A normal English article",
+                             "author": "Doe, J.", "year": "2020",
+                             "verbatim": "Doe (2020). A normal English article."}},
+        }
+        (self.root / "source_registry.json").write_text(
+            json.dumps({"works": works}, ensure_ascii=False), encoding="utf-8")
+
+    def test_plan_emits_proposals_and_gate_blocks_until_completed(self):
+        planned = nq.plan(str(self.root), emit=True)
+        pending = {row["source_key"]: row for row in planned["pending"]}
+        self.assertEqual(set(pending), {"zh-web", "zh-roman"})
+        self.assertEqual(pending["zh-web"]["route_state"], "incomplete")
+        self.assertEqual(pending["zh-web"]["proposal_status"], "not_needed")
+        self.assertEqual(pending["zh-roman"]["proposal_status"], "ready")
+        self.assertTrue((self.root / "_work" / "P1" / "native-queries"
+                         / "zh-web.proposal.json").exists())
+        self.assertTrue((self.root / "_work" / "P2" / "native-queries"
+                         / "zh-roman.proposal.request.json").exists())
+        self.assertEqual(nq.gate(str(self.root))["ok"], False)
+
+        nq.set_route(str(self.root), "zh-web", "completed", "native search finished")
+        registry = json.loads((self.root / "source_registry.json").read_text(encoding="utf-8"))
+        self.assertEqual(registry["works"]["zh-web"]["native_script_route"]["status"],
+                         "completed")
+        self.assertEqual([row["source_key"] for row in nq.gate(str(self.root))["blockers"]],
+                         ["zh-roman"])
+        nq.set_route(str(self.root), "zh-roman", "completed", "native search finished")
+        gate = nq.gate(str(self.root))
+        self.assertTrue(gate["ok"], gate)
+        self.assertEqual(gate["blockers"], [])
+
+    def test_gate_ignores_non_other_language_and_completed_work(self):
+        planned = nq.plan(str(self.root))
+        self.assertEqual({row["source_key"] for row in planned["pending"]},
+                         {"zh-web", "zh-roman"})
+        warnings = vb.native_route_warnings(str(self.root), json.loads(
+            (self.root / "source_registry.json").read_text(encoding="utf-8")))
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all("native route not_searched" in warning for warning in warnings))
+
+    def test_gate_cli_returns_nonzero_while_blocked(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = nq.main(["gate", "--root", str(self.root)])
+        self.assertEqual(code, 1)
+        self.assertFalse(json.loads(out.getvalue())["ok"])
+
+
 class R47gTests(unittest.TestCase):
     def test_cross_language_quotation_is_explicitly_not_assessable(self):
         occurrence = {"id": "C1", "marker": "(Pan & Lin, 2016, p. 7)",

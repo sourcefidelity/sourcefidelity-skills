@@ -22,6 +22,7 @@ import paper_index  # noqa: E402
 import render_review  # noqa: E402
 from sourcefidelity_core import finding_counts
 from sourcefidelity_core import not_judged
+from sourcefidelity_core import reference_language
 import formatting  # noqa: E402
 import uncited_adjudicate  # noqa: E402
 import json
@@ -377,6 +378,34 @@ def check_nonexistence(root, pid, summary, registry):
     return errors
 
 
+def native_route_warnings(root, registry):
+    """Flag unresolved likely other-language works with no completed native search."""
+    works = (registry or {}).get("works") or {}
+    try:
+        routes = json.load(open(os.path.join(root, "_work", "native-script-routes.json"),
+                                encoding="utf-8"))
+    except (OSError, ValueError):
+        routes = {}
+    warnings = []
+    for key, record in works.items():
+        if not isinstance(record, dict):
+            continue
+        if record.get("supplied_file") or record.get("selected_representation"):
+            continue
+        if record.get("identity_status") not in (None, "", "unresolved"):
+            continue
+        identity = record.get("identity") or {}
+        if not reference_language.other_language_signals(identity):
+            continue
+        route = (routes.get(key) if isinstance(routes, dict) else None) \
+            or record.get("native_script_route") or {}
+        state = reference_language.native_route_state(
+            {**record, "native_script_route": route})
+        if state != "completed":
+            warnings.append(f"{key}: unresolved other-language work has native route {state}")
+    return warnings
+
+
 def report_total_errors(root, summaries):
     """Compare the batch report's Total row with the current summaries."""
     path = os.path.join(root, "batch_report.md")
@@ -442,6 +471,7 @@ def main():
         format_warns = check_formatting(root, pid) if summary else []
         errors += [f"{pid}: {e}" for e in errs + ferrs + nerrs]
         warnings += [f"{pid}: {w}" for w in warns + fwarns + format_warns]
+    warnings += native_route_warnings(root, registry)
     summaries = []
     for path in files:
         try:

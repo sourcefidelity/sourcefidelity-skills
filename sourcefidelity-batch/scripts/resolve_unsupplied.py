@@ -548,6 +548,9 @@ def main(argv=None):
     root = os.path.abspath(args.batch)
     payload = registry_store.load(root, {})
     registry = payload.get("works", {})
+    for key, route in native_query.routes(root).items():
+        if key in registry and isinstance(registry[key], dict):
+            registry[key]["native_script_route"] = route
     cache = er.load_cache(root)
     allowlist = sr.uncited_allowlist(root)
 
@@ -672,6 +675,9 @@ def main(argv=None):
         stats["deadline_reached"] = True
     stats["processed"] = progress
 
+    for key, route in native_query.routes(root).items():
+        if key in registry and isinstance(registry[key], dict):
+            registry[key]["native_script_route"] = route
     er.save_sidecar(root, registry)
     sr.apply_structure(registry, root)
     payload["works"] = registry
