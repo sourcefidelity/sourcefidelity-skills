@@ -63,6 +63,7 @@ import cjk_indexes  # noqa: E402
 import native_query as nq  # noqa: E402
 import claim_factcheck as cf  # noqa: E402
 from sourcefidelity_core import uncited_verification as core_uv  # noqa: E402
+import privacy_sanitize as psan  # noqa: E402
 import enrich_registry as er  # noqa: E402
 import evidence_benchmark as eb  # noqa: E402
 import evidence_select as ev  # noqa: E402
@@ -15527,6 +15528,133 @@ class UncitedVerificationTests(unittest.TestCase):
         errors, warnings = vb.check_claim_verification(str(root), "P1", updated, summary)
         self.assertEqual(errors, [])
         self.assertEqual(warnings, [])
+
+
+class PrivacySanitizeTests(unittest.TestCase):
+    """R237: batch inputs are structurally de-identified before any LLM payload."""
+
+    def _docx(self, path, body_blocks, creator="Jane Doe", header="Student ID: 2023123456"):
+        import zipfile
+        from xml.sax.saxutils import escape
+        body = "".join(body_blocks)
+        document = (f'<w:document xmlns:w="http://schemas.openxmlformats.org/'
+                    f'wordprocessingml/2006/main"><w:body>{body}'
+                    f'<w:sectPr/></w:body></w:document>')
+        core = (f'<?xml version="1.0" encoding="UTF-8"?>'
+                f'<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/'
+                f'package/2006/metadata/core-properties" '
+                f'xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                f'<dc:creator>{escape(creator)}</dc:creator>'
+                f'<cp:lastModifiedBy>{escape(creator)}</cp:lastModifiedBy>'
+                f'</cp:coreProperties>')
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("word/document.xml", document)
+            archive.writestr("docProps/core.xml", core)
+            archive.writestr("word/media/image1.png", b"cover-image")
+            if header:
+                archive.writestr("word/header1.xml",
+                                 '<w:hdr xmlns:w="http://schemas.openxmlformats.org/'
+                                 'wordprocessingml/2006/main"><w:p><w:r><w:t>'
+                                 + escape(header) + '</w:t></w:r></w:p></w:hdr>')
+
+    def _p(self, text):
+        from xml.sax.saxutils import escape
+        return f"<w:p><w:r><w:t>{escape(text)}</w:t></w:r></w:p>"
+
+    def test_cover_sheet_metadata_and_headers_are_removed_with_anonymous_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source"
+            source.mkdir()
+            (source / "2361336_Jane_Doe.docx").write_bytes(b"")
+            # Replace the placeholder with a real minimal DOCX.
+            self._docx(str(source / "2361336_Jane_Doe.docx"), [
+                self._p("XI’AN JIAOTONG-LIVERPOOL UNIVERSITY"),
+                self._p("COURSEWORK SUBMISSION COVER SHEET"),
+                ("<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Name | Doe | Jane</w:t></w:r>"
+                 "</w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r>"
+                 "<w:t>Student Number | 2023123456</w:t></w:r></w:p></w:tc>"
+                 "</w:tr></w:tbl>"),
+                self._p("By uploading or submitting this coursework submission cover sheet, I certify the following:"),
+                self._p("Signature ……Jane Doe…"),
+                self._p("For Academic Office use: | Date Received"),
+                self._p("1 Please refer to clause 43 (i) of the Code of Practice on Assessment"),
+                self._p("A Paper Title"),
+                self._p("Body sentence stays here."),
+            ])
+            out = Path(tmp) / "batch"
+            result = psan.sanitize_papers(str(source), str(out))
+            report = json.loads((out / "privacy_report.json").read_text(encoding="utf-8"))
+            mapping = json.loads(Path(result["identity_map"]).read_text(encoding="utf-8"))
+            blocks = wc.docx_blocks(str(out / "input" / "P01.docx"))
+            with zipfile.ZipFile(out / "input" / "P01.docx") as archive:
+                header = archive.read("word/header1.xml").decode("utf-8")
+                core = archive.read("docProps/core.xml").decode("utf-8")
+                media = [name for name in archive.namelist()
+                         if name.startswith("word/media/")]
+            report_text = (out / "privacy_report.json").read_text(encoding="utf-8")
+            map_path = Path(result["identity_map"])
+            outside = os.path.commonpath([os.path.realpath(out), os.path.realpath(map_path)]) != os.path.realpath(out)
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["papers"][0]["paper_id"], "P01")
+        self.assertEqual(blocks[0], "A Paper Title")
+        self.assertIn("Body sentence stays here.", blocks)
+        self.assertFalse(any("COURSEWORK" in b for b in blocks))
+        self.assertNotIn("Doe", "\n".join(blocks))
+        self.assertNotIn("2023123456", "\n".join(blocks))
+        self.assertNotIn("2023123456", header)
+        self.assertNotIn("Doe", core)
+        self.assertEqual(media, [])
+        self.assertNotIn("Doe", report_text)
+        self.assertNotIn("2023123456", report_text)
+        self.assertTrue(outside)
+        self.assertEqual(mapping["papers"]["P01"]["original_filename"], "2361336_Jane_Doe.docx")
+        self.assertTrue(mapping["papers"]["P01"]["sanitized_path"].endswith("P01.docx"))
+
+    def test_residual_body_identity_makes_privacy_report_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source"
+            source.mkdir()
+            self._docx(str(source / "paper.docx"), [
+                self._p("COURSEWORK SUBMISSION COVER SHEET"),
+                self._p("Name | Doe | Jane"),
+                self._p("Student Number | 2023123456"),
+                self._p("By uploading or submitting this coursework submission cover sheet, I certify the following:"),
+                self._p("A Paper Title"),
+                self._p("Jane Doe wrote this uncited sentence."),
+            ])
+            out = Path(tmp) / "batch"
+            result = psan.sanitize_papers(str(source), str(out))
+            report = json.loads((out / "privacy_report.json").read_text(encoding="utf-8"))
+        self.assertFalse(result["ok"])
+        self.assertFalse(report["ok"])
+        self.assertGreater(report["papers"][0]["residual_identity_tokens"], 0)
+
+    def test_pdf_running_header_is_redacted_but_body_and_page_count_survive(self):
+        import pymupdf
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "thesis.pdf"
+            document = pymupdf.open()
+            for number in range(1, 4):
+                page = document.new_page()
+                page.insert_text((72, 48), "COM410–Jane Doe–A Study of Things")
+                page.insert_text((72, 120), f"Body text on page {number} remains readable.")
+            document.set_metadata({"author": "Jane Doe", "title": "A Study of Things"})
+            document.save(str(source))
+            document.close()
+            out = Path(tmp) / "copy.pdf"
+            report = psan.sanitize_pdf(str(source), str(out))
+            sanitized = pymupdf.open(str(out))
+            text = "\n".join(page.get_text() for page in sanitized)
+            pages = sanitized.page_count
+            metadata = sanitized.metadata or {}
+            sanitized.close()
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(pages, 3)
+        self.assertNotIn("Jane Doe", text)
+        self.assertNotIn("COM410", text)
+        self.assertIn("Body text on page 1", text)
+        self.assertEqual(metadata.get("author", ""), "")
+        self.assertGreaterEqual(report["redacted_header_footers"], 3)
 
 
 if __name__ == "__main__":

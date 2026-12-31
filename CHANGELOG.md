@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- R237 privacy-first batch inputs: `privacy_sanitize.py` now removes cover sheets, metadata, header/footer text and unreferenced media, redacts repeated PDF running headers, assigns anonymous paper IDs with an off-root identity map, and fails on residual identity tokens. Batch preparation must read `ROOT/input` only.
 - R236 uncited claim verification: default-on factual-accuracy layer with `claim_factcheck.py emit/record/apply/status`, evidence-bound verdicts, `V#` findings, opt-out recording and separate review/summary/ledger/batch-report output.
 - R235 non-English search gate: `native_query.py plan --emit` finds unresolved likely other-language works of any kind, `gate` exits nonzero until their native routes are completed, `set_route` syncs the registry record, and `validate_batch` warns about unfinished routes.
 - R233/R234 follow-ups from the real rerun: formatting candidates now keep `span` identity and dedupe rerun records (clearing the duplicate-formatting warnings), and `resolve_unsupplied.py` runs group lookups concurrently with parent-merged caches and an optional deadline.
